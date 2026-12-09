@@ -153,3 +153,39 @@ svg text{font-family:inherit}
 .wz-bar{position:sticky;bottom:0;display:flex;gap:10px;padding:12px 0 calc(var(--safe-b) + 6px);margin-top:18px;background:linear-gradient(to top,var(--bg) 70%,transparent)}
 .wz-bar .btn{flex:1}
 .wz-two{grid-template-columns:1.25fr 1fr}
+
+/* ---------- escritorio: pantalla completa y menú lateral izquierdo (en celular y tableta vertical sigue abajo) ---------- */
+@media (min-width:900px){
+  #app{max-width:none;margin:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  #app:has(#nav:empty){grid-template-columns:minmax(0,1fr)}
+  #nav{grid-column:1;grid-row:1 / span 2;flex-direction:column;justify-content:flex-start;gap:4px;padding:22px 14px;background:var(--s1);border-top:0;border-right:1px solid var(--line);backdrop-filter:none;-webkit-backdrop-filter:none}
+  #nav:empty{display:none}
+  #nav::before{content:"Finanzas";display:block;font-size:20px;font-weight:700;letter-spacing:-.02em;padding:4px 14px 20px}
+  #nav button{flex:none;flex-direction:row;justify-content:flex-start;gap:14px;padding:12px 14px;font-size:14.5px;border-radius:12px}
+  #nav button:hover{background:var(--s2);color:var(--tx)}
+  #nav button.on{background:var(--acc-d);color:var(--acc)}
+  #nav button svg{width:21px;height:21px;flex:none}
+  #top{grid-column:2;grid-row:1;padding:20px 36px 10px}
+  #view{grid-column:2;grid-row:2;padding:8px 36px 36px}
+  #app:has(#nav:empty) #top{grid-column:1}
+  #app:has(#nav:empty) #view{grid-column:1}
+  /* pantallas sin menú (entrar, asistente): centradas y con ancho cómodo */
+  .setup,.wz{max-width:560px;margin:0 auto}
+  /* hojas modales: ventana centrada en lugar de panel inferior */
+  .sheet{bottom:auto;top:50%;max-width:560px;max-height:86%;border-radius:22px;border-bottom:1px solid var(--line);padding-bottom:22px;animation:pop .2s ease-out}
+  .sheet .grab{display:none}
+  @keyframes pop{from{transform:translate(-50%,-48%);opacity:0}}
+  .sheet{transform:translate(-50%,-50%)}
+  #toast{bottom:28px}
+}
+
+@media (min-width:900px){
+  /* formularios y listas: columna centrada y legible; el desplazamiento sigue ocupando toda la pantalla */
+  #view[data-vista=registrar],#view[data-vista=historial],#view[data-vista=fijos]{padding-inline:max(36px,calc((100% - 820px)/2))}
+  /* paneles: dos columnas; lo ancho (cabecera, avisos, indicadores) ocupa las dos */
+  #view[data-vista=resumen],#view[data-vista=anio]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;align-content:start;align-items:start;grid-auto-rows:max-content}
+  #view[data-vista=resumen]>.hero,#view[data-vista=resumen]>.row,#view[data-vista=resumen]>.grid2,
+  #view[data-vista=anio]>.hero,#view[data-vista=anio]>.small,#view[data-vista=anio]>.grid2{grid-column:1 / -1}
+  #view[data-vista=cuentas]{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:0 16px;align-content:start;align-items:start;grid-auto-rows:max-content}
+  #view[data-vista=cuentas]>.hero,#view[data-vista=cuentas]>.small{grid-column:1 / -1}
+}

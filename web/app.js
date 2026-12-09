@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '18';
+const APP_VERSION = '19';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -188,6 +188,7 @@ function renderTop() {
 }
 
 function renderNav() {
+  $('#view').dataset.vista = S.view;
   $('#nav').innerHTML = TABS.map(([k, l, ic]) => `<button data-a="tab" data-k="${k}" class="${S.view === k ? 'on' : ''}" aria-label="${l}">${ic}${l}</button>`).join('');
 }
 
