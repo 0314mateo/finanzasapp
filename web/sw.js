@@ -1,6 +1,6 @@
-// Service worker: deja la app disponible sin conexión. Nunca guarda en caché las llamadas a Google.
-const VERSION = 'finanzas-v16';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'wizard.js', 'demo-data.js', 'manifest.webmanifest',
+// Service worker: deja la app disponible sin conexión. Nunca guarda en caché las llamadas a la API.
+const VERSION = 'finanzas-v18';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'wizard.js', 'cuenta.js', 'export.js', 'demo-data.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -12,7 +12,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin) return;   // API de Google: siempre a la red
+  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api')) return;   // la API siempre va a la red
   // red primero: siempre la versión más nueva; sin conexión, la copia guardada
   e.respondWith(
     fetch(e.request, { cache: 'no-cache' }).then(r => {

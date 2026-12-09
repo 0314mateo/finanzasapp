@@ -1,0 +1,270 @@
+// Cálculos de Finanzas: reproducen, en código, las fórmulas de la hoja de cálculo (mensual, anual y cuentas).
+// Funciones puras: reciben los datos de una persona (D) y devuelven los mismos objetos que antes entregaba Apps Script.
+
+export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
+  'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+export const MAXN = { cats: 20, cuentas: 10, metas: 8 };
+
+export const num = v => (typeof v === 'number' && isFinite(v) ? v : 0);
+export const txt = v => (v === null || v === undefined ? '' : String(v));
+const round2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
+const div = (a, b) => (b === 0 ? 0 : a / b);
+
+// ------------------------------------------------------------------ fecha de hoy en la zona de la persona
+export function hoy(tz, ahora) {
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/Bogota', year: 'numeric', month: 'numeric', day: 'numeric' });
+  const p = {};
+  f.formatToParts(ahora || new Date()).forEach(x => { p[x.type] = Number(x.value); });
+  return { y: p.year, m: p.month, d: p.day };
+}
+// mes (1-12) de corte: el actual si el libro es de este año; enero si es de uno futuro; diciembre si es de uno pasado
+export function mesCorte(year, tz, ahora) {
+  const h = hoy(tz, ahora);
+  if (h.y < year) return 1;
+  if (h.y > year) return 12;
+  return h.m;
+}
+
+// ------------------------------------------------------------------ utilidades sobre los datos
+const delMes = (arr, k) => arr.filter(x => x.mes === k);
+const pagado = f => (f.estado === 'Pagado' ? (f.real === null || f.real === undefined ? f.p : f.real) : 0);
+const esTransf = m => m.tipo === 'Transferencia';
+
+export function nombresCats(D) { return D.cats.filter(c => c.n).map(c => c.n); }
+export function nombresCuentas(D) { return D.cuentas.filter(c => c.n).map(c => c.n); }
+export function nombresMetas(D) { return D.metas.filter(c => c.n).map(c => c.n); }
+
+export function plan(D, tabla, k, pos) { return D[tabla].get(k + ':' + pos); }
+
+// ------------------------------------------------------------------ un mes (todo lo que la hoja mensual calcula)
+export function calcMes(D, k, memo) {
+  memo = memo || {};
+  if (memo[k]) return memo[k];
+  const fx = delMes(D.fijos, k), ing = delMes(D.ingresos, k), mv = delMes(D.movs, k);
+  const I25 = fx.reduce((a, f) => a + f.p, 0);
+  const K25 = fx.reduce((a, f) => a + pagado(f), 0);
+  const M25 = fx.reduce((a, f) => a + (f.estado !== 'Pagado' ? f.p : 0), 0);
+  const I31 = mv.filter(m => !esTransf(m)).reduce((a, m) => a + m.valor, 0);
+  const K31 = mv.filter(esTransf).reduce((a, m) => a + m.valor, 0);
+  const B31 = ing.reduce((a, x) => a + x.p, 0);
+  const C31 = ing.reduce((a, x) => a + num(x.real), 0);
+  const D6 = K25 + I31;
+
+  // ahorro / metas
+  const metas = [];
+  D.metas.forEach((m, pos) => {
+    if (!m.n) return;
+    const pl = plan(D, 'metaPlan', k, pos) || { plan: 0, real: 0, cuenta: '' };
+    metas.push({ pos, n: m.n, p: pl.plan, r: pl.real, cuenta: pl.cuenta });
+  });
+  const T39 = metas.reduce((a, m) => a + m.r, 0);
+  const S39 = metas.reduce((a, m) => a + m.p, 0);
+
+  // categorías
+  const cats = [];
+  D.cats.forEach((c, pos) => {
+    if (!c.n) return;
+    const S = fx.filter(f => f.cat === c.n).reduce((a, f) => a + f.p, 0);
+    const T = num(plan(D, 'catPlan', k, pos));
+    const V = fx.filter(f => f.cat === c.n).reduce((a, f) => a + pagado(f), 0)
+      + mv.filter(m => !esTransf(m) && m.cat === c.n).reduce((a, m) => a + m.valor, 0);
+    cats.push({ pos, n: c.n, presFijo: S, presVar: T, pres: S + T, real: V, ocio: !!c.ocio });
+  });
+  const sumS = cats.reduce((a, c) => a + c.presFijo, 0);
+  const S25 = round2(I25 - sumS);                 // fijos cuya categoría ya no existe
+  const V25 = round2(D6 - cats.reduce((a, c) => a + c.real, 0));
+  const U26 = cats.reduce((a, c) => a + c.pres, 0) + S25;
+  const V26 = cats.reduce((a, c) => a + c.real, 0) + V25;
+
+  // ocio: base automática o propia + sobrante del mes anterior (solo desde el mes de inicio)
+  const custom = D.ocioPlan.get(k);
+  const baseAuto = cats.filter(c => c.ocio).reduce((a, c) => a + c.pres, 0);
+  const base = custom === undefined ? baseAuto : custom;
+  let sobrante = 0;
+  if (k > 1 && !(D.st.inicio > k - 1)) sobrante = Math.max(0, calcMes(D, k - 1, memo).ocio.rest);
+  const realOcio = cats.filter(c => c.ocio).reduce((a, c) => a + c.real, 0);
+  const ocio = {
+    auto: custom === undefined, base, sobrante, pres: base + sobrante, real: realOcio,
+    rest: base + sobrante - realOcio,
+    pConsumo: div(realOcio, base + sobrante), pIngreso: div(realOcio, C31)
+  };
+
+  const r = {
+    k, fx, ing, mv, I25, K25, M25, I31, K31, B31, C31, D6, T39, S39, metas, cats, S25, V25, U26, V26, ocio,
+    disponible: C31 - D6 - T39
+  };
+  memo[k] = r;
+  return r;
+}
+
+// ------------------------------------------------------------------ lo que ve la app: un mes
+export function leerMes(D, k) {
+  const c = calcMes(D, k);
+  const ingReal = c.C31;
+  const kpi = {
+    ingReal, ingPres: c.B31, gastado: c.D6,
+    ahorro: c.T39, disponible: c.disponible, libre: c.disponible - c.M25,
+    pGastado: div(c.D6, ingReal), pAhorro: div(c.T39, ingReal), pFijos: div(c.I25, c.B31),
+    pEjec: div(c.D6, c.U26), pendientes: c.M25, transferencias: c.K31
+  };
+  const cats = c.cats.map(x => ({
+    n: x.n, presFijo: x.presFijo, presVar: x.presVar, pres: x.pres, real: x.real, dif: x.pres - x.real,
+    pGasto: div(x.real, c.V26), pIngreso: div(x.real, ingReal), ocio: x.ocio
+  }));
+  const fijos = c.fx.map(f => ({
+    row: f.id, c: f.c, p: f.p, cat: f.cat, dia: num(f.dia), estado: f.estado || 'Pendiente',
+    real: f.real === null || f.real === undefined ? null : f.real, cuenta: f.cuenta
+  }));
+  const ingresos = c.ing.map(x => ({ row: x.id, c: x.c, p: x.p, r: x.real === null || x.real === undefined ? null : x.real, cuenta: x.cuenta }));
+  const ahorro = c.metas.map(m => ({
+    row: 31 + m.pos, n: m.n, p: m.p, r: m.r, dif: m.r - m.p, pc: div(m.r, m.p), pIngreso: div(m.r, ingReal), cuenta: m.cuenta
+  }));
+  const movs = c.mv.map(m => ({
+    row: m.id, c: m.c, v: m.v, cat: m.cat, f: m.f, cuenta: m.cuenta, tipo: m.tipo || 'Gasto', control: 'OK',
+    id: m.ahorro === null || m.ahorro === undefined ? m.cid : 'ah' + m.ahorro + '-' + m.cid, destino: m.destino,
+    ahorro: m.ahorro === undefined ? null : m.ahorro
+  })).sort((a, b) => (a.f < b.f ? 1 : a.f > b.f ? -1 : b.row - a.row));
+  return {
+    mes: MESES[k - 1], kpi, cats, sinClasificar: c.V25, totalPres: c.U26, totalReal: c.V26,
+    ingresos, fijos, fijosTot: { total: c.I25, pagado: c.K25, pendiente: c.M25 },
+    ahorro, ahorroTot: { p: c.S39, r: c.T39, pc: div(c.T39, c.S39) },
+    ocio: c.ocio, movs
+  };
+}
+
+// ------------------------------------------------------------------ configuración (listas, año, mes actual…)
+export function leerConfig(D, ahora) {
+  const pad = (arr, n, vacio) => Array.from({ length: n }, (_, i) => arr[i] || vacio);
+  return {
+    year: D.st.year,
+    mesActual: MESES[mesCorte(D.st.year, D.st.tz, ahora) - 1],
+    corte: MESES[mesCorte(D.st.year, D.st.tz, ahora) - 1],
+    meses: MESES,
+    categorias: D.cats.filter(c => c.n).map(c => ({ n: c.n, ocio: !!c.ocio })),
+    cuentas: nombresCuentas(D),
+    tipos: ['Gasto', 'Transferencia'],
+    metas: nombresMetas(D),
+    cuentasListas: true,
+    asistente: D.st.asistente,
+    listas: {
+      cats: pad(D.cats.map(c => (c.n ? { n: c.n, ocio: !!c.ocio } : { n: '', ocio: false })), MAXN.cats, { n: '', ocio: false }),
+      cuentas: pad(D.cuentas.map(c => (c.n ? { n: c.n, ini: c.ini } : { n: '', ini: 0 })), MAXN.cuentas, { n: '', ini: 0 }),
+      metas: pad(D.metas.map(c => (c.n ? { n: c.n, obj: c.obj === null || c.obj === undefined ? null : c.obj } : { n: '', obj: null })), MAXN.metas, { n: '', obj: null })
+    }
+  };
+}
+
+// ------------------------------------------------------------------ cuentas y saldos
+export function leerCuentas(D) {
+  const filas = [];
+  let totIng = 0, totGas = 0, totFij = 0;
+  const memo = {};
+  for (let k = 1; k <= 12; k++) {
+    const c = calcMes(D, k, memo);
+    totIng += c.C31; totGas += c.I31; totFij += c.K25;
+  }
+  const todosMov = D.movs, todosFijos = D.fijos;
+  D.cuentas.forEach(cu => {
+    if (!cu.n) return;
+    const n = cu.n;
+    const ing = D.ingresos.filter(x => x.cuenta === n).reduce((a, x) => a + num(x.real), 0);
+    const gas = todosMov.filter(m => !esTransf(m) && m.cuenta === n).reduce((a, m) => a + m.valor, 0);
+    const fij = todosFijos.filter(f => f.cuenta === n).reduce((a, f) => a + pagado(f), 0);
+    let aho = 0;
+    D.metaPlan.forEach(v => { if (v.cuenta === n) aho += v.real; });
+    const rec = todosMov.filter(m => esTransf(m) && m.destino === n).reduce((a, m) => a + m.valor, 0);
+    const env = todosMov.filter(m => esTransf(m) && m.cuenta === n).reduce((a, m) => a + m.valor, 0);
+    filas.push({ n, ini: num(cu.ini), ing, gas, fij, aho, rec, env, saldo: num(cu.ini) + ing - gas - fij - aho + rec - env });
+  });
+  const suma = k => filas.reduce((a, f) => a + f[k], 0);
+  const sin = {
+    n: 'Sin cuenta asignada', ini: 0, ing: round2(totIng - suma('ing')), gas: round2(totGas - suma('gas')),
+    fij: round2(totFij - suma('fij')), aho: 0, rec: 0, env: 0, saldo: 0
+  };
+  sin.saldo = sin.ing - sin.gas - sin.fij;
+  const total = { n: 'Total' };
+  ['ini', 'ing', 'gas', 'fij', 'aho', 'rec', 'env', 'saldo'].forEach(k => { total[k] = suma(k) + sin[k]; });
+  return { lista: filas, sin, total };
+}
+
+// ------------------------------------------------------------------ resumen anual
+export function leerAnio(D, ahora) {
+  const corteN = mesCorte(D.st.year, D.st.tz, ahora);
+  const inicioN = D.st.inicio || 1;
+  const memo = {};
+  const C = []; for (let k = 1; k <= 12; k++) C.push(calcMes(D, k, memo));
+  const saldoIni = D.cuentas.reduce((a, c) => a + (c.n ? num(c.ini) : 0), 0);
+
+  const filaMes = k => {
+    const c = C[k - 1];
+    const sinReg = c.B31 === 0 && c.C31 === 0 && c.U26 === 0 && c.D6 === 0 && c.S39 === 0 && c.T39 === 0;
+    const estado = sinReg ? 'Sin registro' : k < inicioN ? 'Antes de iniciar' : k < corteN ? 'Cerrado' : k === corteN ? 'En curso' : 'Futuro';
+    return {
+      mes: MESES[k - 1], ingPres: c.B31, ingReal: c.C31, gastPres: c.U26, gastReal: c.D6, ahPres: c.S39, ahReal: c.T39,
+      disp: c.C31 - c.D6 - c.T39, pAhorro: div(c.T39, c.C31), pEjec: div(c.D6, c.U26), estado, pend: c.M25
+    };
+  };
+  const meses = []; for (let k = 1; k <= 12; k++) meses.push(filaMes(k));
+  const enRango = k => k >= inicioN && k <= corteN;
+  const sumRango = (campo, desdeInicio) => meses.reduce((a, m, i) => a + ((desdeInicio ? i + 1 >= inicioN : enRango(i + 1)) ? m[campo] : 0), 0);
+
+  const fila = desdeInicio => {
+    const s = c => sumRango(c, desdeInicio);
+    const ingPres = s('ingPres'), ingReal = s('ingReal'), gastPres = s('gastPres'), gastReal = s('gastReal'), ahPres = s('ahPres'), ahReal = s('ahReal');
+    return { ingPres, ingReal, gastPres, gastReal, ahPres, ahReal, disp: ingReal - gastReal - ahReal, tasa: div(ahReal, ingReal), ejec: div(gastReal, gastPres), pend: s('pend') };
+  };
+  const acum = fila(false), total = fila(true);
+
+  // categorías (acumulado de inicio a corte) + «Sin clasificar»
+  const catsOut = [];
+  const filasCat = [];
+  D.cats.forEach((c, pos) => {
+    if (!c.n) return;
+    let real = 0, pres = 0;
+    for (let k = inicioN; k <= corteN; k++) {
+      const x = C[k - 1].cats.find(y => y.pos === pos);
+      if (x) { real += x.real; pres += x.pres; }
+    }
+    filasCat.push({ n: c.n, real, pres, sc: false });
+  });
+  { let real = 0, pres = 0;
+    for (let k = inicioN; k <= corteN; k++) { real += C[k - 1].V25; pres += C[k - 1].S25; }
+    filasCat.push({ n: 'Sin clasificar', real, pres, sc: true }); }
+  const totCat = filasCat.reduce((a, c) => a + c.real, 0);
+  filasCat.forEach(c => {
+    catsOut.push({
+      n: c.n, real: c.real, pct: div(c.real, totCat), pres: c.pres, dif: c.pres - c.real, ejec: div(c.real, c.pres),
+      estado: c.sc ? '' : c.pres === 0 ? (c.real === 0 ? 'Sin movimiento' : 'Sin presupuesto') : c.real > c.pres ? 'Excedido' : c.real > 0.8 * c.pres ? 'En riesgo' : 'Dentro'
+    });
+  });
+
+  // metas del año
+  const metas = [];
+  D.metas.forEach((m, pos) => {
+    if (!m.n) return;
+    let sumPlanDesdeInicio = 0, acumReal = 0, planFuturo = 0;
+    for (let k = 1; k <= 12; k++) {
+      const pl = plan(D, 'metaPlan', k, pos) || { plan: 0, real: 0 };
+      if (k >= inicioN) sumPlanDesdeInicio += pl.plan;
+      if (k >= inicioN && k <= corteN) acumReal += pl.real;
+      if (k > corteN) planFuturo += pl.plan;
+    }
+    const obj = m.obj === null || m.obj === undefined ? sumPlanDesdeInicio : m.obj;
+    const saldo = obj - acumReal;
+    metas.push({ n: m.n, obj, acum: acumReal, saldo, pct: div(acumReal, obj), req: corteN >= 12 ? 0 : Math.max(0, saldo) / (12 - corteN), proy: acumReal + planFuturo });
+  });
+  const objTot = metas.reduce((a, m) => a + m.obj, 0), acumTot = metas.reduce((a, m) => a + m.acum, 0);
+
+  const mesesActivos = meses.reduce((a, m, i) => a + (enRango(i + 1) && (m.ingReal + m.gastReal) > 0 ? 1 : 0), 0);
+  const kpi = {
+    ingPres: acum.ingPres, ingReal: acum.ingReal, gastPres: acum.gastPres, gastReal: acum.gastReal, dif: acum.ingReal - acum.gastReal,
+    ahPres: acum.ahPres, ahReal: acum.ahReal, disponible: acum.disp + saldoIni, pendientes: acum.pend, libre: acum.disp - acum.pend + saldoIni, saldoIni,
+    tasaAhorro: acum.tasa, ejec: acum.ejec, pGastado: div(acum.gastReal, acum.ingReal), cumplimiento: div(acumTot, objTot), meses: mesesActivos,
+    estado: acum.ingReal === 0 ? 'Sin ingresos reales' : acum.ejec > 1 ? 'Gasto sobre presupuesto' : acum.tasa < 0.1 ? 'Ahorro bajo' : 'En orden'
+  };
+  const arr = f => [f.ingPres, f.ingReal, f.gastPres, f.gastReal, f.ahPres, f.ahReal, f.disp, f.tasa, f.ejec, 0];
+  return {
+    corte: MESES[corteN - 1], corteN, inicio: MESES[inicioN - 1], inicioN, year: D.st.year,
+    kpi, meses, cats: catsOut, metas, acum: arr(acum), total: arr(total)
+  };
+}

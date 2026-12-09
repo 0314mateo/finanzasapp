@@ -1,7 +1,7 @@
-/* Finanzas · asistente de primera vez y copias de seguridad. Usa las utilidades de app.js (S, api, esc, openSheet, toast…). */
+/* Finanzas · asistente de primera vez. Usa las utilidades de app.js (S, api, esc, openSheet, toast…). */
 'use strict';
 
-const WZ_PASOS = ['bienvenida', 'cuentas', 'categorias', 'ingresos', 'fijos', 'presupuestos', 'metas', 'copias', 'resumen'];
+const WZ_PASOS = ['bienvenida', 'cuentas', 'categorias', 'ingresos', 'fijos', 'presupuestos', 'metas', 'resumen'];
 const WZ_MAX = { cuentas: 10, cats: 20, metas: 8 };
 
 // ------------------------------------------------------------------ datos iniciales (leídos de la hoja)
@@ -29,7 +29,6 @@ function wzInicial() {
     metas: filas(L.metas, x => ({ n: x.n, obj: x.obj ?? '', mensual: '' })),
     ingresos: [{ c: '', p: '', cuenta: '' }],
     fijos: [{ c: '', p: '', dia: '', cat: '', cuenta: '' }],
-    copias: true,
   };
   if (!d.cuentas.length) d.cuentas.push({ pos: null, n: '', ini: '' });
   if (!d.metas.length) d.metas.push({ pos: null, n: '', obj: '', mensual: '' });
@@ -59,9 +58,9 @@ function wzCuerpo(paso, d) {
   const cuentas = wzNombres('cuentas'), cats = wzNombres('cats');
   const conSaldo = !!S.config?.cuentasListas;
   switch (paso) {
-    case 'bienvenida': return `<h1>Dejemos tu hoja lista</h1>
+    case 'bienvenida': return `<h1>Dejemos tu cuenta lista</h1>
       <p class="muted">En unos minutos configuramos lo que se hace una sola vez, para que después solo tengas que registrar tus gastos.</p>
-      <div class="card" style="padding:6px 16px">${['Tus cuentas y cuánto tienen hoy', 'Tus categorías de gasto', 'Tus ingresos de cada mes', 'Tus gastos fijos (se copian a todo el año)', 'Presupuesto por categoría y metas de ahorro', 'Copia de seguridad automática'].map((t, i) => `<div class="item row" style="gap:12px"><b class="pos">${i + 1}</b><span>${t}</span></div>`).join('')}</div>
+      <div class="card" style="padding:6px 16px">${['Tus cuentas y cuánto tienen hoy', 'Tus categorías de gasto', 'Tus ingresos de cada mes', 'Tus gastos fijos (se copian a todo el año)', 'Presupuesto por categoría y metas de ahorro'].map((t, i) => `<div class="item row" style="gap:12px"><b class="pos">${i + 1}</b><span>${t}</span></div>`).join('')}</div>
       <p class="small dim">Todo se puede cambiar después. Puedes saltar cualquier paso.</p>`;
     case 'cuentas': return `<h1>¿Dónde tienes tu plata?</h1>
       <p class="muted">Efectivo, cuentas de banco, billeteras digitales… ${conSaldo ? 'Escribe cuánto tiene cada una hoy.' : ''}</p>
@@ -71,7 +70,7 @@ function wzCuerpo(paso, d) {
       <p class="muted">Estas son tus categorías. Quita las que no uses o agrega otras. Marca <b>Ocio</b> en las que sean gustos o salidas: tienen su propio indicador.</p>
       ${d.cats.map((r, i) => `<div class="wz-row"><div class="wz-main wz-cat">${wzIn(`cats.${i}.n`, r.n, 'Nombre de la categoría')}<label class="wz-chk"><input type="checkbox" data-w="cats.${i}.ocio" ${r.ocio ? 'checked' : ''}> Ocio</label></div>${wzDelBtn('cats', i)}</div>`).join('')}
       ${d.cats.length < WZ_MAX.cats ? wzAddBtn('cats', 'Agregar categoría') : ''}
-      <p class="small dim">Las categorías que ya tienen movimientos en la hoja no se pueden quitar ni renombrar.</p>`;
+      <p class="small dim">Las categorías que ya tienen movimientos no se pueden quitar ni renombrar.</p>`;
     case 'ingresos': return `<h1>¿Qué dinero te entra?</h1>
       <p class="muted">Sueldo, arriendos, pagos que recibes cada mes. Se agrega como «esperado» en todos los meses; cuando llegue, lo marcas como recibido.</p>
       ${d.ingresos.map((r, i) => `<div class="card wz-card"><div class="row between"><b class="small muted">Ingreso ${i + 1}</b>${wzDelBtn('ingresos', i)}</div>
@@ -92,17 +91,12 @@ function wzCuerpo(paso, d) {
       ${d.metas.map((r, i) => `<div class="card wz-card"><div class="row between"><b class="small muted">Meta ${i + 1}</b>${wzDelBtn('metas', i)}</div>
         ${wzIn(`metas.${i}.n`, r.n, 'Nombre (ej. Fondo de emergencia)')}<div class="grid2">${wzNum(`metas.${i}.obj`, r.obj, 'Objetivo del año')}${wzNum(`metas.${i}.mensual`, r.mensual, 'Ahorro por mes')}</div></div>`).join('')}
       ${d.metas.length < WZ_MAX.metas ? wzAddBtn('metas', 'Agregar meta') : ''}`;
-    case 'copias': return `<h1>Copia de seguridad</h1>
-      <p class="muted">Cada mes se guarda una copia completa de tu hoja en una carpeta de tu Google Drive (se conservan las últimas 12). Si algo se daña o se borra por error, puedes volver a una copia.</p>
-      <label class="card wz-check"><input type="checkbox" data-w="copias" ${d.copias ? 'checked' : ''}><div><b>Activar la copia mensual automática</b><div class="small muted">Además se hace una primera copia ahora.</div></div></label>
-      <p class="small dim">Para esto el script de Google necesita permiso de Drive, que se da una sola vez (ver la guía, «autorizarPermisos»). Si todavía no lo diste, el asistente seguirá y podrás activarla después en Ajustes → Copias de seguridad.</p>`;
     case 'resumen': {
       const n = (a) => a.filter(r => (r.c ?? r.n ?? '').trim()).length;
       return `<h1>Todo listo para guardar</h1>
       <div class="card" style="padding:6px 16px">
-        ${[['Cuentas', n(d.cuentas)], ['Categorías', n(d.cats)], ['Ingresos mensuales', n(d.ingresos)], ['Gastos fijos', n(d.fijos)], ['Categorías con presupuesto', d.cats.filter(r => Number(r.pres) > 0).length], ['Metas de ahorro', n(d.metas)]].map(([t, v]) => `<div class="item row between"><span>${t}</span><b class="num">${v}</b></div>`).join('')}
-        <div class="item row between"><span>Copia automática</span><b>${d.copias ? 'Sí' : 'No'}</b></div></div>
-      <p class="muted small">Al guardar, todo se escribe en tu hoja de Google (puede tardar un minuto). Nada de lo que ya tienes se borra.</p>`;
+        ${[['Cuentas', n(d.cuentas)], ['Categorías', n(d.cats)], ['Ingresos mensuales', n(d.ingresos)], ['Gastos fijos', n(d.fijos)], ['Categorías con presupuesto', d.cats.filter(r => Number(r.pres) > 0).length], ['Metas de ahorro', n(d.metas)]].map(([t, v]) => `<div class="item row between"><span>${t}</span><b class="num">${v}</b></div>`).join('')}</div>
+      <p class="muted small">Al guardar, todo queda en tu cuenta (puede tardar unos segundos). Nada de lo que ya tienes se borra.</p>`;
     }
   }
   return '';
@@ -170,17 +164,16 @@ function wzTareas() {
   d.fijos.filter(r => r.c.trim()).forEach(r => t.push({ txt: `Gasto fijo «${r.c.trim()}»`, f: () => api('addFixed', { mes: 'Enero', concepto: r.c.trim(), presupuesto: Number(r.p), categoria: r.cat, dia: r.dia === '' ? null : Number(r.dia), cuenta: conCuentas ? cuenta(r.cuenta) : undefined, alcance: 'todos', suave: true }) }));
   d.cats.filter(r => r.n.trim() && Number(r.pres) > 0).forEach(r => t.push({ txt: `Presupuesto de ${r.n.trim()}`, f: () => api('setPlan', { tipo: 'categoria', nombre: r.n.trim(), valor: Number(r.pres), alcance: 'todos' }) }));
   d.metas.filter(r => r.n.trim() && Number(r.mensual) > 0).forEach(r => t.push({ txt: `Ahorro mensual de ${r.n.trim()}`, f: () => api('setPlan', { tipo: 'meta', nombre: r.n.trim(), valor: Number(r.mensual), alcance: 'todos' }) }));
-  if (d.copias) t.push({ txt: 'Copia de seguridad mensual', opcional: true, f: () => api('backupOn', {}, 120000) });
   t.push({ txt: 'Terminando', f: () => api('wizard', { estado: 'hecho' }) });
   return t;
 }
 
 function renderWizardRun() {
   const r = S.wz.run;
-  $('#view').innerHTML = `<div class="wz"><h1>${r.fin ? '¡Listo!' : 'Guardando en tu hoja…'}</h1>
+  $('#view').innerHTML = `<div class="wz"><h1>${r.fin ? '¡Listo!' : 'Guardando…'}</h1>
     <div class="card" style="padding:6px 16px">${r.tareas.map((t, i) => `<div class="item row" style="gap:10px"><b class="${t.ok ? 'pos' : t.err ? 'neg' : 'dim'}">${t.ok ? '✓' : t.err ? '✗' : i === r.i && !r.error ? '…' : '·'}</b><div class="grow"><div>${esc(t.txt)}</div>${t.err ? `<div class="small ${t.opcional ? 'muted' : 'neg'}">${esc(t.err)}</div>` : ''}</div></div>`).join('')}</div>
     ${r.error ? `<div class="wz-bar"><button class="btn sec" data-a="wzVolver">Volver a editar</button><button class="btn" data-a="wzRun">Reintentar</button></div>` : ''}
-    ${r.fin ? `<p class="muted">Tu hoja quedó configurada. Los gastos fijos están en los 12 meses y los ingresos esperados también.</p><div class="wz-bar"><button class="btn" data-a="wzCerrar">Empezar a usar la app</button></div>` : ''}</div>`;
+    ${r.fin ? `<p class="muted">Tu cuenta quedó configurada. Los gastos fijos están en los 12 meses y los ingresos esperados también.</p><div class="wz-bar"><button class="btn" data-a="wzCerrar">Empezar a usar la app</button></div>` : ''}</div>`;
 }
 
 async function wzRun() {
@@ -193,7 +186,7 @@ async function wzRun() {
     try { await t.f(); t.ok = true; }
     catch (e) {
       t.err = e.message;
-      if (t.opcional) { t.err = e.message + ' (puedes activarla después en Ajustes → Copias de seguridad)'; continue; }
+      if (t.opcional) { t.err = e.message + ' '; continue; }
       w.run.error = true; renderWizardRun(); return;
     }
   }
@@ -216,7 +209,7 @@ document.addEventListener('change', ev => {
   wzSet(el.dataset.w, el.type === 'checkbox' ? el.checked : el.value);
 });
 document.addEventListener('click', async ev => {
-  const el = ev.target.closest('[data-a]'); if (!el || !el.dataset.a.startsWith('wz')) { if (el?.dataset.a === 'copias') sheetCopias(); return; }
+  const el = ev.target.closest('[data-a]'); if (!el || !el.dataset.a.startsWith('wz')) return;
   const a = el.dataset.a, w = S.wz;
   const ir = n => { w.step = n; wzSave(); render(); $('#view').scrollTop = 0; };
   switch (a) {
@@ -234,46 +227,5 @@ document.addEventListener('click', async ev => {
     case 'wzRun': { const err = WZ_PASOS.map(wzValidar).find(Boolean); if (err) { toast(err, true); break; } wzRun(); break; }
     case 'wzVolver': w.run = null; render(); break;
     case 'wzCerrar': S.wz = null; store.del('wz'); S.months = {}; S.cuentas = null; S.mes = null; await loadAll(true); break;
-  }
-});
-
-// ------------------------------------------------------------------ copias de seguridad (Ajustes)
-const fechaCopia = iso => { if (!iso) return 'todavía no se ha hecho ninguna'; const d = new Date(iso); return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }); };
-
-async function sheetCopias(estado) {
-  if (!estado) {
-    openSheet('<h2>Copias de seguridad</h2><div class="sk"></div><div class="sk"></div>');
-    try { estado = (await api('backupStatus')).copias; }
-    catch (e) { return openSheet(`<h2>Copias de seguridad</h2><p class="muted">${esc(e.message)}</p><button class="btn sec" data-a="closeSheet">Cerrar</button>`); }
-  }
-  if (!estado.permisos) {
-    return openSheet(`<h2>Copias de seguridad</h2>
-      <p class="muted">Falta darle permiso al script para usar Drive (se hace una sola vez):</p>
-      <div class="item"><b>1.</b> En Apps Script (Extensiones → Apps Script) elige la función <b>autorizarPermisos</b> y pulsa <b>Ejecutar</b>. Acepta los permisos.</div>
-      <div class="item"><b>2.</b> Publica una <b>Nueva versión</b> (Implementar → Administrar implementaciones → ✏ → Nueva versión).</div>
-      <div class="item"><b>3.</b> Vuelve aquí y abre esta pantalla otra vez.</div>
-      <div class="small dim" style="margin:8px 0">${esc(estado.error || '')}</div>
-      <button class="btn sec" data-a="closeSheet">Cerrar</button>`);
-  }
-  const vieja = estado.ultima && (Date.now() - new Date(estado.ultima).getTime()) > 40 * 864e5;
-  openSheet(`<h2>Copias de seguridad</h2>
-    <div class="item row between"><span>Copia mensual automática</span><b class="${estado.activa ? 'pos' : 'neg'}">${estado.activa ? 'Activa' : 'Apagada'}</b></div>
-    <div class="item"><span class="muted">Última copia</span><br><b>${esc(fechaCopia(estado.ultima))}</b>${vieja && estado.activa ? '<div class="small neg">Hace más de un mes: revisa que el disparador siga funcionando.</div>' : ''}</div>
-    <div class="item row between"><span>Copias guardadas</span><b class="num">${estado.total} de ${estado.conservar}</b></div>
-    <p class="small dim">Se guardan en la carpeta «Finanzas · copias de seguridad» de tu Drive. Cada copia es una hoja completa: ábrela para ver cómo estaba tu información ese día. Se conservan las últimas ${estado.conservar}.</p>
-    <button class="btn" data-a="copiaAhora">Hacer una copia ahora</button>
-    <div style="height:10px"></div><button class="btn sec" data-a="copiaToggle" data-on="${estado.activa ? 0 : 1}">${estado.activa ? 'Apagar la copia automática' : 'Activar la copia mensual'}</button>
-    ${estado.carpeta ? `<div style="height:10px"></div><a class="btn sec" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${esc(estado.carpeta)}" target="_blank" rel="noopener">Abrir la carpeta en Drive</a>` : ''}`);
-}
-
-document.addEventListener('click', async ev => {
-  const el = ev.target.closest('[data-a]'); if (!el) return;
-  if (el.dataset.a === 'copiaAhora' || el.dataset.a === 'copiaToggle') {
-    const btn = el; btn.disabled = true; const t = btn.textContent; btn.textContent = 'Trabajando… (puede tardar)';
-    try {
-      const r = el.dataset.a === 'copiaAhora' ? await api('backupNow', {}, 120000) : await api(el.dataset.on === '1' ? 'backupOn' : 'backupOff', {}, 120000);
-      toast(el.dataset.a === 'copiaAhora' ? 'Copia hecha ✓' : el.dataset.on === '1' ? 'Copia mensual activada ✓' : 'Copia automática apagada');
-      sheetCopias(r.copias);
-    } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = t; }
   }
 });

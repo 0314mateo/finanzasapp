@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '16';
+const APP_VERSION = '18';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -41,17 +41,19 @@ const store = {
 };
 
 const S = {
-  cfg: store.get('cfg', null),            // {url, key, demo}
+  cfg: store.get('cfg', null),            // {token, email} | {demo}
   config: null,                           // listas y año
   months: {},                             // cache por mes
   year: null,
-  cuentas: null,                          // saldos por cuenta (hoja «Cuentas»)
+  cuentas: null,                          // saldos por cuenta
   view: 'registrar',
   mes: null,                              // mes que se está viendo
   queue: store.get('queue', []),
   loading: false, offline: false, stamp: null, flushing: false,
-  entry: { digits: '', cat: null, tipo: 'Gasto', cuenta: store.get('cuenta', ''), destino: '', fecha: todayIso(), concepto: '' },
+  entry: { digits: '', cat: null, tipo: 'Gasto', cuenta: store.get('cuenta', ''), destino: '', fecha: todayIso(), concepto: '', ahorro: '' },
 };
+// versión anterior (Google Sheets): se recuerda la conexión solo para poder importar los datos, y se pide crear cuenta
+if (S.cfg && !S.cfg.demo && !S.cfg.token) { if (S.cfg.url) store.set('viejo', { url: S.cfg.url, key: S.cfg.key }); S.cfg = null; store.del('cfg'); }
 const cache = store.get('cache', null);
 if (cache) { S.config = cache.config; S.months = cache.months || {}; S.year = cache.year; S.stamp = cache.stamp; }
 
@@ -60,34 +62,34 @@ function persist() {
   store.set('queue', S.queue);
 }
 
-// ------------------------------------------------------------------ API (Apps Script o modo demo)
+// ------------------------------------------------------------------ API (servidor propio o modo demo)
 const errorTexto = e => ({
-  unauthorized: 'La clave no coincide con la del script. Usa «Diagnosticar la conexión» en Ajustes.',
-  clave_no_configurada: 'En el script la CLAVE sigue siendo la de ejemplo: cámbiala, guarda y publica una Nueva versión.',
-  clave_corta: 'La CLAVE del script tiene menos de 10 caracteres. Usa una más larga y publica una Nueva versión.',
-}[e] || (/authori[sz]ation|autoriza/i.test(e || '') ? 'Falta autorizar permisos nuevos en el script: en Apps Script ejecuta la función autorizarPermisos y publica una Nueva versión.' : (e || 'Error desconocido')));
-const limpiarClave = k => String(k || '').replace(/[\s\u200B-\u200D\uFEFF\u00A0'"\u2018\u2019\u201C\u201D]/g, '');
+  unauthorized: 'Tu sesión venció. Entra de nuevo.',
+  demasiados_intentos: 'Demasiados intentos. Espera unos 15 minutos y vuelve a probar.',
+}[e] || (e || 'Error desconocido'));
 
 class ApiError extends Error { constructor(m, network) { super(m); this.network = !!network; } }
 
-async function api(action, data = {}, ms = 30000) {
+async function api(action, data = {}, ms = 30000, extra = {}) {
   if (S.cfg?.demo) return demoApi(action, data);
+  if (!S.cfg?.token) throw new ApiError('Inicia sesión para continuar.', false);
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   let r;
   try {
-    r = await fetch(S.cfg.url, {
-      method: 'POST', redirect: 'follow', signal: ctl.signal,
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },        // evita la petición previa (CORS) de Google
-      body: JSON.stringify({ token: limpiarClave(S.cfg.key), action, ...data }),
+    r = await fetch('/api', {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.cfg.token, ...extra },
+      body: JSON.stringify({ action, ...data }),
     });
   } catch (e) {
-    if (e.name === 'AbortError') throw new ApiError('La hoja tardó demasiado en responder. Inténtalo de nuevo.', true);
+    if (e.name === 'AbortError') throw new ApiError('El servidor tardó demasiado en responder. Inténtalo de nuevo.', true);
     if (navigator.onLine === false) throw new ApiError('Sin internet', true);
-    throw new ApiError('No se pudo hablar con el script. Abre Ajustes → «Diagnosticar la conexión» para ver la causa.', true);
+    throw new ApiError('No se pudo conectar con el servidor. Revisa tu conexión.', true);
   } finally { clearTimeout(t); }
+  if (r.status === 401) { ctSesionVencida(); throw new ApiError(errorTexto('unauthorized'), false); }
   let j;
-  try { j = await r.json(); } catch { throw new ApiError('La URL no responde como se esperaba. Revisa la URL de la implementación.', false); }
+  try { j = await r.json(); } catch { throw new ApiError('El servidor no respondió como se esperaba. Inténtalo de nuevo en un momento.', r.status >= 500); }
   if (!j.ok) throw new ApiError(errorTexto(j.error), false);
   return j;
 }
@@ -266,12 +268,15 @@ function vRegistrar() {
     ${transf && cu ? `<label class="sel"><small>De</small><b>${esc(e.cuenta || 'Elegir')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Elegir…')}</select></label>
     <label class="sel"><small>A</small><b>${esc(e.destino || 'Elegir')}</b><select data-a="destino">${opcionesCuenta(e.destino, 'Elegir…')}</select></label>` :
     `<label class="sel"><small>Cuenta</small><b>${esc(e.cuenta || 'Sin cuenta')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Sin cuenta')}</select></label>
-    <label class="sel"><small>Mes en hoja</small><b>${MESES[Number(e.fecha.slice(5, 7)) - 1]}</b></label>`}
+    <label class="sel"><small>Mes</small><b>${MESES[Number(e.fecha.slice(5, 7)) - 1]}</b></label>
+    ${metasLista().length ? `<label class="sel" style="grid-column:1/-1"><small>Pagar con</small><b>${e.ahorro !== '' && e.ahorro !== undefined && metasLista().find(z => z.i === Number(e.ahorro)) ? 'Ahorro: ' + esc(metasLista().find(z => z.i === Number(e.ahorro)).n) : 'Mi ingreso del mes'}</b><select data-a="ahorro"><option value="">Mi ingreso del mes</option>${metasLista().map(z => `<option value="${z.i}" ${String(z.i) === String(e.ahorro) ? 'selected' : ''}>Ahorro: ${esc(z.n)}</option>`).join('')}</select></label>` : ''}`}
   </div>
+  ${!transf && e.ahorro !== '' && e.ahorro !== undefined ? `<div class="small muted" style="margin:-4px 2px 8px">Cuenta como gasto del mes y se descuenta de la meta. No baja tu «Disponible ahora», porque no sale de lo que ingresó este mes.${cu ? ' Elige la cuenta donde está ese dinero; si el ahorro está fuera de tus cuentas, déjala en «Sin cuenta».' : ''}</div>` : ''}
   <input class="field" data-a="concepto" placeholder="${transf ? 'Concepto (opcional)' : 'Concepto (opcional)'}" maxlength="80" value="${esc(e.concepto)}" autocomplete="off">
   <button class="btn" style="margin-top:14px" data-a="guardar" ${puedeGuardar() ? '' : 'disabled'}>${transf ? 'Registrar transferencia' : 'Guardar gasto'}</button>`;
 }
 
+const metasLista = () => (S.config?.listas?.metas || []).map((z, i) => ({ i, n: z.n })).filter(z => z.n);
 const fitAmt = el => { if (el) el.style.width = Math.max(1, el.value.length) + 'ch'; };
 function puedeGuardar() {
   const e = S.entry, v = Number(e.digits || 0), transf = e.tipo === 'Transferencia';
@@ -289,11 +294,11 @@ function guardarMovimiento() {
   if (transf) cat = (S.config.categorias.find(c => c.n === 'Otros') || S.config.categorias[S.config.categorias.length - 1]).n;
   if (!cat) return;
   if (transf && hayCuentas() && (!e.cuenta || !e.destino || e.cuenta === e.destino)) return toast('Elige la cuenta de origen y la de destino (distintas)', true);
-  const op = { id: uid(), t: Date.now(), data: { id: null, concepto: (e.concepto || '').trim() || (transf ? (e.cuenta && e.destino ? `${e.cuenta} → ${e.destino}` : 'Transferencia') : cat), valor: v, categoria: cat, fecha: e.fecha, cuenta: e.cuenta || '', destino: transf ? (e.destino || '') : '', tipo: e.tipo } };
+  const op = { id: uid(), t: Date.now(), data: { id: null, concepto: (e.concepto || '').trim() || (transf ? (e.cuenta && e.destino ? `${e.cuenta} → ${e.destino}` : 'Transferencia') : cat), valor: v, categoria: cat, fecha: e.fecha, cuenta: e.cuenta || '', destino: transf ? (e.destino || '') : '', tipo: e.tipo, ahorro: (!transf && e.ahorro !== '' && e.ahorro !== undefined) ? Number(e.ahorro) : undefined } };
   op.data.id = op.id;
   S.queue.push(op); persist(); buzz();
   const mesIdx = Number(e.fecha.slice(5, 7)) - 1;
-  S.entry = { ...S.entry, digits: '', cat: null, concepto: '', tipo: 'Gasto', destino: '' };
+  S.entry = { ...S.entry, digits: '', cat: null, concepto: '', tipo: 'Gasto', destino: '', ahorro: '' };
   store.set('cuenta', S.entry.cuenta);
   toast(`Guardado · ${money(v)} · ${MESES[mesIdx]}`);
   render(); flushQueue();
@@ -336,7 +341,7 @@ function vResumen(m) {
     }).join('') : '<div class="empty">Nada que mostrar todavía</div>'}
   </div>
   <div class="card"><h3>Ocio <span>${m.ocio.pres ? pct(m.ocio.pConsumo) + ' consumido' : ''} <a href="#" data-a="ocioEditar" style="color:var(--ac);margin-left:8px">Editar</a></span></h3>
-    <div class="row between"><div><div class="num" style="font-size:22px;font-weight:700">${money(m.ocio.rest)}</div><div class="small muted">restante de ${money(m.ocio.pres)}</div></div>
+    <div class="row between"><div><div class="num" style="font-size:22px;font-weight:700">${money(m.ocio.rest)}</div><div class="small muted">restante de ${money(m.ocio.pres)}${m.ocio.sobrante > 0 ? `<br>incluye <b class="num" style="color:var(--tx)">${money(m.ocio.sobrante)}</b> que sobró del mes anterior` : ''}</div></div>
       <div class="small muted" style="text-align:right">gastado<br><b class="num" style="color:var(--tx)">${money(m.ocio.real)}</b></div></div>
     <div class="bar ocio ${barClass(m.ocio.pres ? m.ocio.real / m.ocio.pres : 0)}" style="margin-top:12px"><i style="width:${clamp(m.ocio.pres ? m.ocio.real / m.ocio.pres : 0, 0, 1) * 100}%"></i></div></div>
   <div class="card"><h3>Ahorro e inversión <span>${money(m.ahorroTot.r)} / ${money(m.ahorroTot.p)}</span></h3>
@@ -380,19 +385,10 @@ function vFijos(m) {
 // ------------------------------------------------------------------ vista: cuentas
 function vCuentas() {
   const cfg = S.config;
-  if (!cfg.cuentasListas) {
-    const viejo = cfg.cuentasListas === undefined;
-    return `<div class="card"><h3>Cuentas y saldos</h3>
-      <p class="muted small" style="margin:0 0 12px">Aquí verás cuánto hay en cada cuenta: lo que entra, lo que sale y lo que mueves entre cuentas.</p>
-      ${viejo ? `<div class="item"><b>1.</b> Tu script de Google es de una versión anterior. En Apps Script pega el <b>Code.gs</b> nuevo, guarda y publica una <b>Nueva versión</b> (Implementar → Administrar implementaciones → ✏ → Nueva versión).</div>` : ''}
-      <div class="item"><b>${viejo ? '2' : '1'}.</b> En Apps Script (Extensiones → Apps Script) elige la función <b>instalarCuentas</b> y pulsa <b>Ejecutar</b>. Si dice «Falta un poco», ejecútala otra vez hasta que diga «Listo».</div>
-      <div class="item"><b>${viejo ? '3' : '2'}.</b> Vuelve aquí y toca el botón.</div>
-      <button class="btn" style="margin-top:12px" data-a="recargar">Ya la activé · actualizar</button></div>`;
-  }
   const c = S.cuentas;
   if (!c) { loadCuentas(); return '<div class="sk"></div><div class="sk"></div><div class="sk"></div>'; }
   if (c.error) return `<div class="empty">No se pudieron leer los saldos.<br><button class="pill" data-a="recargarCuentas" style="margin-top:10px">Reintentar</button></div>`;
-  if (!c.lista.length) return '<div class="empty">Aún no hay cuentas.<br>Agrégalas en la hoja <b>Listas</b>, columna «Cuenta u origen».</div>';
+  if (!c.lista.length) return '<div class="empty">Aún no hay cuentas.<br>Agrégalas en <b>Ajustes → Asistente de configuración</b>.</div>';
   const entro = a => a.ing + a.rec, salio = a => a.gas + a.fij + a.aho + a.env;
   const enCuentas = c.lista.reduce((t, a) => t + a.saldo, 0);
   return `
@@ -457,7 +453,7 @@ function vHistorial(m) {
   const fila = x => {
     const tr = x.tipo === 'Transferencia';
     return `<button class="mv" data-a="editar" data-row="${x.row}"><span class="ic" style="${tr ? 'color:var(--aho)' : ''}">${tr ? ICONS.swap.replace('<svg', '<svg width="18" height="18"') : `<i class="dot" style="background:${catColor(x.cat)};width:11px;height:11px"></i>`}</span>
-      <div class="grow"><div class="t ell">${esc(x.c)}</div><div class="small muted ell">${tr && S.config.cuentasListas ? `${esc(x.cuenta || 'Ahorro')} → ${esc(x.destino || '¿?')}` : esc(x.cat) + (x.cuenta ? ' · ' + esc(x.cuenta) : '')}${x.control && x.control !== 'OK' ? ` · <span class="neg">${esc(x.control)}</span>` : ''}</div></div>
+      <div class="grow"><div class="t ell">${esc(x.c)}</div><div class="small muted ell">${tr && S.config.cuentasListas ? `${esc(x.cuenta || 'Ahorro')} → ${esc(x.destino || '¿?')}` : esc(x.cat) + (x.cuenta ? ' · ' + esc(x.cuenta) : '') + (x.ahorro != null ? ' · de ahorro: ' + esc(S.config.listas?.metas?.[x.ahorro]?.n || 'meta') : '')}${x.control && x.control !== 'OK' ? ` · <span class="neg">${esc(x.control)}</span>` : ''}</div></div>
       <div class="a num" style="${tr ? 'color:var(--aho)' : ''}">${money(x.v)}</div></button>`;
   };
   return `
@@ -478,19 +474,6 @@ function openSheet(html, onMount) {
   onMount && onMount(root);
 }
 const closeSheet = () => { $('#sheet-root').innerHTML = ''; };
-
-function sheetSettings() {
-  const c = S.cfg || {};
-  openSheet(`<h2>Conexión con tu hoja</h2>
-    <label>URL de la implementación (termina en /exec)</label><input class="field" id="s-url" inputmode="url" autocapitalize="off" autocorrect="off" value="${esc(c.demo ? '' : c.url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
-    <label>Clave</label><input class="field" id="s-key" type="password" autocapitalize="off" autocomplete="off" value="${esc(c.demo ? '' : c.key || '')}" placeholder="La clave que pusiste en el script">
-    <div style="height:16px"></div><button class="btn" data-a="saveCfg">Probar y guardar</button>
-    <div style="height:10px"></div><button class="btn sec" data-a="diag">Diagnosticar la conexión</button>
-    <div style="height:10px"></div><button class="btn sec" data-a="demo">Ver con datos de ejemplo</button>
-    ${S.cfg && S.config ? `<div style="height:10px"></div><button class="btn sec" data-a="copias">Copias de seguridad</button><div style="height:10px"></div><button class="btn sec" data-a="wzStart">Asistente de configuración</button>` : ''}
-    ${S.cfg ? `<div style="height:10px"></div><button class="btn danger" data-a="logout">Desconectar este dispositivo</button>` : ''}
-    <p class="small dim" style="margin:14px 0 0">Versión de la app: ${APP_VERSION}. Los datos viven solo en tu Google Sheets. En este dispositivo se guarda la URL, la clave y una copia para ver sin conexión.</p>`);
-}
 
 function sheetFijo(row) {
   const f = S.months[S.mes].fijos.find(x => x.row === Number(row)); if (!f) return;
@@ -577,10 +560,10 @@ function sheetOcio() {
   openSheet(`<h2>Presupuesto de Ocio</h2>
     <label>¿Cómo se calcula?</label>
     <select class="field" id="o-modo"><option value="auto" ${propio ? '' : 'selected'}>Automático: suma de las categorías marcadas Ocio</option><option value="monto" ${propio ? 'selected' : ''}>Un monto que yo defino</option></select>
-    <div id="o-mw" style="${propio ? '' : 'display:none'}"><label>Monto de Ocio</label><input class="field num" id="o-v" type="number" inputmode="numeric" value="${propio ? o.pres : ''}" placeholder="Ej. 300000"></div>
+    <div id="o-mw" style="${propio ? '' : 'display:none'}"><label>Monto de Ocio</label><input class="field num" id="o-v" type="number" inputmode="numeric" value="${propio ? (o.base ?? o.pres) : ''}" placeholder="Ej. 300000"></div>
     <label>Aplicar a</label>
     <select class="field" id="o-al"><option value="siguientes">Este mes y los siguientes</option><option value="todos">Todo el año</option><option value="este">Solo este mes</option></select>
-    <div class="small dim" style="margin-top:6px">Las categorías se marcan como Ocio en Ajustes o en el asistente de configuración.</div>
+    <div class="small dim" style="margin-top:6px">${o.sobrante > 0 ? `A este presupuesto se le suma lo que sobró de Ocio el mes anterior (${money(o.sobrante)}). ` : 'Lo que sobre de Ocio pasa al mes siguiente. '}Las categorías se marcan como Ocio en Ajustes o en el asistente de configuración.</div>
     <div style="height:16px"></div><button class="btn" data-a="ocioGuardar">Guardar</button>`);
 }
 
@@ -603,6 +586,7 @@ function sheetEditar(row) {
   const m = S.months[S.mes]; const x = m.movs.find(z => z.row === Number(row)); if (!x) return;
   const cfg = S.config;
   openSheet(`<h2>Editar movimiento</h2>
+    ${x.ahorro != null ? `<div class="card small muted" style="padding:10px 14px">Pagado con el ahorro «${esc(cfg.listas?.metas?.[x.ahorro]?.n || 'meta')}». Si cambias el valor o lo eliminas, la meta se ajusta sola.</div>` : ''}
     <label>Concepto</label><input class="field" id="e-c" value="${esc(x.c)}" maxlength="80">
     <label>Valor</label><input class="field num" id="e-v" type="number" inputmode="numeric" value="${x.v}">
     <div class="grid2"><div><label>Categoría</label><select class="field" id="e-cat">${cfg.categorias.map(c => `<option ${c.n === x.cat ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select></div>
@@ -617,83 +601,6 @@ function sheetEditar(row) {
 function sheetMonto(title, label, def, action, extra = '', pie = '') {
   openSheet(`<h2>${esc(title)}</h2><label>${esc(label)}</label><input class="field num" id="m-v" type="number" inputmode="numeric" value="${def ?? ''}" placeholder="0">${extra}
     <div style="height:16px"></div><button class="btn" data-a="${action}">Guardar</button>${pie}`, r => setTimeout(() => $('#m-v', r)?.focus(), 250));
-}
-
-// ------------------------------------------------------------------ configuración inicial
-function renderSetup() {
-  $('#view').innerHTML = `<div class="setup"><img class="logo" src="icons/icon-192.png" alt="">
-    <h1>Finanzas</h1><p class="muted" style="margin:0 0 22px">Registra tus gastos y consulta tu resumen. Todo se guarda en tu propia hoja de Google Sheets.</p>
-    <label class="small muted" style="display:block;margin-bottom:6px">URL de la implementación (termina en /exec)</label>
-    <input class="field" id="s-url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://script.google.com/macros/s/…/exec">
-    <label class="small muted" style="display:block;margin:14px 0 6px">Clave</label>
-    <input class="field" id="s-key" type="password" autocapitalize="off" autocomplete="off" placeholder="La clave que pusiste en el script">
-    <div style="height:18px"></div><button class="btn" data-a="saveCfg">Conectar</button>
-    <div style="height:10px"></div><button class="btn sec" data-a="diag">Diagnosticar la conexión</button>
-    <div style="height:10px"></div><button class="btn sec" data-a="demo">Probar con datos de ejemplo</button>
-    <p class="small dim" style="margin-top:14px">Versión de la app: ${APP_VERSION}</p></div>`;
-}
-
-async function saveCfg() {
-  const url = ($('#s-url').value || '').trim(), key = ($('#s-key').value || '').trim();
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url) && !/^https:\/\/script\.googleusercontent\.com\//.test(url)) return toast('La URL debe empezar con https://script.google.com/macros/s/… y terminar en /exec', true);
-  if (!key) return toast('Escribe la clave', true);
-  const prev = S.cfg; S.cfg = { url, key };
-  const btn = document.querySelector('[data-a=saveCfg]'); if (btn) { btn.disabled = true; btn.textContent = 'Conectando…'; }
-  try {
-    const r = await api('bootstrap', {});
-    S.config = r.config; S.mes = r.month.mes; S.months = { [r.month.mes]: r.month }; S.year = null; S.stamp = Date.now(); S.offline = false;
-    store.set('cfg', S.cfg); persist(); closeSheet(); toast('Conectado ✓'); render(); maybeWizard();
-  } catch (e) {
-    S.cfg = prev; toast(e.message, true); if (btn) { btn.disabled = false; btn.textContent = 'Probar y guardar'; }
-  }
-}
-
-
-// ------------------------------------------------------------------ diagnóstico de conexión
-async function diagnostico() {
-  const url = ($('#s-url')?.value || S.cfg?.url || '').trim(), key = ($('#s-key')?.value || S.cfg?.key || '').trim();
-  const lines = [];
-  const show = fin => openSheet(`<h2>Diagnóstico</h2>${lines.map(l => `<div class="item"><b class="${l[0] === 'ok' ? 'pos' : l[0] === 'bad' ? 'neg' : ''}">${l[0] === 'ok' ? '✓' : l[0] === 'bad' ? '✗' : '•'}</b> ${l[1]}</div>`).join('')}
-    ${fin ? '' : '<div class="small muted" style="margin-top:12px">Probando…</div>'}<div style="height:14px"></div><button class="btn sec" data-a="closeSheet">Cerrar</button>`);
-  const add = (t, m) => { lines.push([t, m]); show(false); };
-  show(false);
-  add('info', `Versión de la app: <b>${APP_VERSION}</b>`);
-  if (!url) { add('bad', 'No hay URL escrita.'); return show(true); }
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
-    add('bad', `La URL no tiene el formato correcto. Debe ser <b>https://script.google.com/macros/s/…/exec</b> (termina en <b>/exec</b>, no en /dev). La tuya termina en: <b>${esc(url.slice(-12))}</b>`);
-  } else add('ok', 'La URL tiene el formato correcto.');
-  add(navigator.onLine === false ? 'bad' : 'ok', navigator.onLine === false ? 'El celular no tiene internet.' : 'El celular tiene internet.');
-  // GET con lectura (CORS)
-  let leido = false;
-  try {
-    const r = await fetch(url, { method: 'GET', redirect: 'follow' });
-    const j = await r.json(); leido = true;
-    add('ok', 'El script responde y la app puede leerlo.');
-    if (j.claveEstado === 'no_configurada') add('bad', 'En el script la CLAVE sigue siendo la de ejemplo. Cámbiala, guarda y publica una <b>Nueva versión</b> (Implementar → Administrar implementaciones → ✏ → Nueva versión).');
-    else if (j.claveEstado === 'corta') add('bad', `La CLAVE del script tiene solo ${j.claveLongitud} caracteres; debe tener al menos 10. Cámbiala y publica una <b>Nueva versión</b>.`);
-    else if (j.claveEstado === 'ok') add('ok', `El script tiene una clave de ${j.claveLongitud} caracteres.` + (key && limpiarClave(key).length !== j.claveLongitud ? ` <b>La de la app tiene ${limpiarClave(key).length}</b>: no son iguales, revisa que no falte o sobre algún carácter.` : ''));
-    else add('bad', 'El script desplegado es una versión anterior (no informa el estado de la clave). Publica una <b>Nueva versión</b> con el Code.gs más reciente.');
-  } catch (e) {
-    add('bad', `No se pudo leer la respuesta (${esc(e.message || e.name)}).`);
-    try {
-      await fetch(url, { mode: 'no-cors', redirect: 'follow' });
-      add('bad', 'Google sí responde, pero bloquea a la app: casi seguro la implementación <b>no está como «Cualquier persona»</b> (puede estar como «Cualquier persona con cuenta de Google» o «Solo yo»). En Apps Script: Implementar → Administrar implementaciones → ✏ → Quién tiene acceso: Cualquier persona → Versión: Nueva versión → Implementar.');
-    } catch (e2) {
-      add('bad', 'No se llega a script.google.com con esa URL. Revisa que esté completa y bien copiada (sin espacios), y que no haya un bloqueador de anuncios o VPN activo.');
-    }
-  }
-  // POST con clave
-  if (leido && key) {
-    try {
-      const r = await fetch(url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: limpiarClave(key), action: 'bootstrap' }) });
-      const j = await r.json();
-      if (j.ok) add('ok', `Clave correcta. Hoja leída: año ${j.config.year}, ${j.config.categorias.length} categorías, mes ${esc(j.month.mes)}.`);
-      else if (j.error === 'unauthorized') add('bad', 'La clave NO coincide con la del script. Si las longitudes de arriba son iguales, hay algún carácter distinto (por ejemplo O y 0, l e I, o una mayúscula). Lo más seguro: escribe una clave nueva solo con letras minúsculas y números, en el script y en la app.');
-      else if (/^clave_/.test(j.error || '')) add('bad', errorTexto(j.error));
-      else add('bad', 'El script respondió con un error: <b>' + esc(j.error) + '</b>');
-    } catch (e) { add('bad', `El envío con clave falló (${esc(e.message || e.name)}).`); }
-  } else if (leido && !key) add('bad', 'Falta escribir la clave.');
-  show(true);
 }
 
 // ------------------------------------------------------------------ eventos
@@ -720,10 +627,7 @@ document.addEventListener('click', async ev => {
     }
     case 'guardar': guardarMovimiento(); break;
     case 'sync': await refresh(); await flushQueue(); toast('Actualizado'); break;
-    case 'saveCfg': saveCfg(); break;
-    case 'diag': diagnostico(); break;
     case 'demo': S.entry.fecha = DEMO.config.year + '-09-28'; S.cfg = { demo: true }; store.set('cfg', S.cfg); S.config = DEMO.config; S.mes = DEMO.config.mesActual; S.months = JSON.parse(JSON.stringify(DEMO.months)); S.year = DEMO.year; S.queue = []; closeSheet(); render(); break;
-    case 'logout': if (confirm('¿Desconectar este dispositivo? Los datos siguen en tu hoja.')) { ['cfg', 'cache', 'queue'].forEach(x => store.del(x)); S.cfg = null; S.queue = []; S.months = {}; S.year = null; S.config = null; closeSheet(); render(); } break;
     case 'fijo': sheetFijo(row); break;
     case 'fijoSet': {
       const real = $('#f-real') ? Number($('#f-real').value) : null; const f = m.fijos.find(x => x.row === Number(row));
@@ -867,6 +771,7 @@ document.addEventListener('change', ev => {
   if (el.dataset?.a === 'fecha' && el.value) { S.entry.fecha = el.value; const i = Number(el.value.slice(5, 7)) - 1; if (MESES[i] !== S.mes) loadMonth(MESES[i]); else render(); }
   if (el.dataset?.a === 'cuenta') { S.entry.cuenta = el.value; store.set('cuenta', el.value); render(); }
   if (el.dataset?.a === 'destino') { S.entry.destino = el.value; render(); }
+  if (el.dataset?.a === 'ahorro') { S.entry.ahorro = el.value; render(); }
   if (el.id === 'm-modo') aporteModo();
   if (el.id === 'o-modo') $('#o-mw').style.display = el.value === 'monto' ? '' : 'none';
   if (el.id === 'e-t') { const w = $('#e-dw'); if (w) w.style.display = el.value === 'Transferencia' ? '' : 'none'; }
@@ -899,7 +804,7 @@ function demoApi(action, d) {
         case 'update': case 'delete': { const i = m.movs.findIndex(z => z.row === d.row); if (action === 'delete') m.movs.splice(i, 1); else Object.assign(m.movs[i], { c: d.concepto, v: d.valor, cat: d.categoria, f: d.fecha, cuenta: d.cuenta, tipo: d.tipo }); return res({ ok: true }); }
         case 'setIncome': { const i = m.ingresos.find(z => z.row === d.row); m.kpi.ingReal += d.real - (i.r || 0); i.r = d.real; return res({ ok: true }); }
         case 'setStart': { DEMO.year.inicio = d.mes; DEMO.year.inicioN = MESES.indexOf(d.mes) + 1; return res({ ok: true, inicio: d.mes }); }
-        case 'setOcio': { const o = m.ocio; o.auto = d.monto === null; if (d.monto !== null) o.pres = d.monto; o.rest = o.pres - o.real; o.pConsumo = o.pres ? o.real / o.pres : 0; return res({ ok: true, meses: 1 }); }
+        case 'setOcio': { const o = m.ocio; o.auto = d.monto === null; if (d.monto !== null) o.base = d.monto; o.pres = (o.base ?? o.pres) + (o.sobrante || 0); o.rest = o.pres - o.real; o.pConsumo = o.pres ? o.real / o.pres : 0; return res({ ok: true, meses: 1 }); }
         case 'editIncome': { const i = m.ingresos.find(z => z.row === d.row); Object.assign(i, { c: d.concepto, p: d.presupuesto, cuenta: d.cuenta || '' }); return res({ ok: true, meses: d.alcance === 'este' ? 1 : d.alcance === 'todos' ? 12 : 12 - MESES.indexOf(d.mes) }); }
         case 'delIncome': { const i = m.ingresos.findIndex(z => z.row === d.row); m.ingresos.splice(i, 1); return res({ ok: true, meses: 1 }); }
         case 'addIncomePlan': { m.ingresos.push({ row: 30, c: d.concepto, p: d.presupuesto, r: null, cuenta: d.cuenta || '' }); return res({ ok: true, meses: d.alcance === 'este' ? 1 : 12 - MESES.indexOf(d.mes) }); }

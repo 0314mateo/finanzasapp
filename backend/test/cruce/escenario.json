@@ -1,0 +1,728 @@
+{
+ "year": 2026,
+ "inicio": "Octubre",
+ "asistente": "hecho",
+ "cats": [
+  {
+   "n": "Transporte",
+   "ocio": false
+  },
+  {
+   "n": "Moto",
+   "ocio": false
+  },
+  {
+   "n": "Facturas",
+   "ocio": false
+  },
+  {
+   "n": "Casa",
+   "ocio": false
+  },
+  {
+   "n": "Streaming",
+   "ocio": false
+  },
+  {
+   "n": "Entretenimiento",
+   "ocio": true
+  },
+  {
+   "n": "Personal",
+   "ocio": true
+  },
+  {
+   "n": "Salud",
+   "ocio": false
+  },
+  {
+   "n": "Ropa",
+   "ocio": false
+  },
+  {
+   "n": "Estudio",
+   "ocio": false
+  },
+  {
+   "n": "Deporte",
+   "ocio": false
+  },
+  {
+   "n": "Otros",
+   "ocio": false
+  }
+ ],
+ "cuentas": [
+  {
+   "n": "Efectivo",
+   "ini": 100000
+  },
+  {
+   "n": "Banco",
+   "ini": 500000
+  },
+  {
+   "n": "Billetera digital",
+   "ini": 0
+  }
+ ],
+ "metas": [
+  {
+   "n": "Fondo de emergencia",
+   "obj": null
+  },
+  {
+   "n": "Vacaciones",
+   "obj": 2400000
+  }
+ ],
+ "meses": [
+  {
+   "mes": "Enero",
+   "catPlan": {},
+   "metaPlan": {},
+   "ocio": null,
+   "fijos": [],
+   "ingresos": [],
+   "movs": []
+  },
+  {
+   "mes": "Febrero",
+   "catPlan": {},
+   "metaPlan": {},
+   "ocio": null,
+   "fijos": [],
+   "ingresos": [],
+   "movs": []
+  },
+  {
+   "mes": "Marzo",
+   "catPlan": {},
+   "metaPlan": {},
+   "ocio": null,
+   "fijos": [],
+   "ingresos": [],
+   "movs": []
+  },
+  {
+   "mes": "Abril",
+   "catPlan": {},
+   "metaPlan": {},
+   "ocio": null,
+   "fijos": [],
+   "ingresos": [],
+   "movs": []
+  },
+  {
+   "mes": "Mayo",
+   "catPlan": {},
+   "metaPlan": {},
+   "ocio": null,
+   "fijos": [],
+   "ingresos": [],
+   "movs": []
+  },
+  {
+   "mes": "Junio",
+   "catPlan": {},
+   "metaPlan": {},
+   "ocio": null,
+   "fijos": [],
+   "ingresos": [],
+   "movs": []
+  },
+  {
+   "mes": "Julio",
+   "catPlan": {},
+   "metaPlan": {},
+   "ocio": null,
+   "fijos": [],
+   "ingresos": [],
+   "movs": []
+  },
+  {
+   "mes": "Agosto",
+   "catPlan": {},
+   "metaPlan": {},
+   "ocio": null,
+   "fijos": [],
+   "ingresos": [],
+   "movs": []
+  },
+  {
+   "mes": "Septiembre",
+   "catPlan": {
+    "Casa": 300000,
+    "Entretenimiento": 200000,
+    "Personal": 100000
+   },
+   "metaPlan": {
+    "Fondo de emergencia": {
+     "p": 500000,
+     "r": 500000,
+     "cuenta": "Banco"
+    },
+    "Vacaciones": {
+     "p": 200000,
+     "r": 0,
+     "cuenta": "Efectivo"
+    }
+   },
+   "ocio": null,
+   "fijos": [
+    {
+     "c": "Arriendo",
+     "p": 1000000,
+     "cat": "Casa",
+     "dia": 5,
+     "estado": "Pagado",
+     "real": null,
+     "cuenta": "Banco"
+    },
+    {
+     "c": "Internet",
+     "p": 90000,
+     "cat": "Facturas",
+     "dia": 8,
+     "estado": "Pendiente",
+     "real": null,
+     "cuenta": ""
+    },
+    {
+     "c": "Gimnasio",
+     "p": 80000,
+     "cat": "Deporte",
+     "dia": 1,
+     "estado": "Pagado",
+     "real": 75000,
+     "cuenta": "Efectivo"
+    },
+    {
+     "c": "Seguro viejo",
+     "p": 40000,
+     "cat": "Inventada",
+     "dia": 20,
+     "estado": "Pendiente",
+     "real": null,
+     "cuenta": ""
+    }
+   ],
+   "ingresos": [
+    {
+     "c": "Sueldo",
+     "p": 3000000,
+     "r": 3000000,
+     "cuenta": "Banco"
+    },
+    {
+     "c": "Extra",
+     "p": 0,
+     "r": null,
+     "cuenta": ""
+    }
+   ],
+   "movs": [
+    {
+     "id": "a9",
+     "c": "Mercado",
+     "v": 189000,
+     "cat": "Casa",
+     "f": "2026-09-06",
+     "cuenta": "Banco",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "b9",
+     "c": "Cine",
+     "v": 90000,
+     "cat": "Entretenimiento",
+     "f": "2026-09-12",
+     "cuenta": "Efectivo",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "c9",
+     "c": "Cena",
+     "v": 120000,
+     "cat": "Personal",
+     "f": "2026-09-15",
+     "cuenta": "",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "d9",
+     "c": "Bus",
+     "v": 45000,
+     "cat": "Transporte",
+     "f": "2026-09-03",
+     "cuenta": "Billetera digital",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "e9",
+     "c": "Retiro",
+     "v": 50000,
+     "cat": "Otros",
+     "f": "2026-09-04",
+     "cuenta": "Banco",
+     "tipo": "Transferencia",
+     "destino": "Efectivo",
+     "ahorro": null
+    },
+    {
+     "id": "g9",
+     "c": "Ahorro: Vacaciones (desde Banco)",
+     "v": 70000,
+     "cat": "Otros",
+     "f": "2026-09-20",
+     "cuenta": "",
+     "tipo": "Transferencia",
+     "destino": "Billetera digital",
+     "ahorro": null
+    }
+   ]
+  },
+  {
+   "mes": "Octubre",
+   "catPlan": {
+    "Casa": 300000,
+    "Entretenimiento": 200000,
+    "Personal": 100000
+   },
+   "metaPlan": {
+    "Fondo de emergencia": {
+     "p": 500000,
+     "r": 500000,
+     "cuenta": "Banco"
+    },
+    "Vacaciones": {
+     "p": 200000,
+     "r": 150000,
+     "cuenta": "Efectivo"
+    }
+   },
+   "ocio": null,
+   "fijos": [
+    {
+     "c": "Arriendo",
+     "p": 1000000,
+     "cat": "Casa",
+     "dia": 5,
+     "estado": "Pagado",
+     "real": 1050000,
+     "cuenta": "Banco"
+    },
+    {
+     "c": "Internet",
+     "p": 90000,
+     "cat": "Facturas",
+     "dia": 8,
+     "estado": "Pagado",
+     "real": null,
+     "cuenta": ""
+    },
+    {
+     "c": "Gimnasio",
+     "p": 80000,
+     "cat": "Deporte",
+     "dia": 1,
+     "estado": "Pagado",
+     "real": 75000,
+     "cuenta": "Efectivo"
+    },
+    {
+     "c": "Seguro viejo",
+     "p": 40000,
+     "cat": "Inventada",
+     "dia": 20,
+     "estado": "Pendiente",
+     "real": null,
+     "cuenta": ""
+    }
+   ],
+   "ingresos": [
+    {
+     "c": "Sueldo",
+     "p": 3000000,
+     "r": 3000000,
+     "cuenta": "Banco"
+    },
+    {
+     "c": "Extra",
+     "p": 0,
+     "r": null,
+     "cuenta": ""
+    }
+   ],
+   "movs": [
+    {
+     "id": "a10",
+     "c": "Mercado",
+     "v": 190000,
+     "cat": "Casa",
+     "f": "2026-10-06",
+     "cuenta": "Banco",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "b10",
+     "c": "Cine",
+     "v": 90000,
+     "cat": "Entretenimiento",
+     "f": "2026-10-12",
+     "cuenta": "Efectivo",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "c10",
+     "c": "Cena",
+     "v": 350000,
+     "cat": "Personal",
+     "f": "2026-10-15",
+     "cuenta": "",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "d10",
+     "c": "Bus",
+     "v": 45000,
+     "cat": "Transporte",
+     "f": "2026-10-03",
+     "cuenta": "Billetera digital",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "e10",
+     "c": "Retiro",
+     "v": 50000,
+     "cat": "Otros",
+     "f": "2026-10-04",
+     "cuenta": "Banco",
+     "tipo": "Transferencia",
+     "destino": "Efectivo",
+     "ahorro": null
+    },
+    {
+     "id": "g10",
+     "c": "Ahorro: Vacaciones (desde Banco)",
+     "v": 70000,
+     "cat": "Otros",
+     "f": "2026-10-20",
+     "cuenta": "",
+     "tipo": "Transferencia",
+     "destino": "Billetera digital",
+     "ahorro": null
+    }
+   ]
+  },
+  {
+   "mes": "Noviembre",
+   "catPlan": {
+    "Casa": 300000,
+    "Entretenimiento": 200000,
+    "Personal": 100000
+   },
+   "metaPlan": {
+    "Fondo de emergencia": {
+     "p": 500000,
+     "r": 380000,
+     "cuenta": "Banco"
+    },
+    "Vacaciones": {
+     "p": 200000,
+     "r": 220000,
+     "cuenta": "Efectivo"
+    }
+   },
+   "ocio": null,
+   "fijos": [
+    {
+     "c": "Arriendo",
+     "p": 1000000,
+     "cat": "Casa",
+     "dia": 5,
+     "estado": "Pagado",
+     "real": null,
+     "cuenta": "Banco"
+    },
+    {
+     "c": "Internet",
+     "p": 90000,
+     "cat": "Facturas",
+     "dia": 8,
+     "estado": "Pendiente",
+     "real": null,
+     "cuenta": ""
+    },
+    {
+     "c": "Gimnasio",
+     "p": 80000,
+     "cat": "Deporte",
+     "dia": 1,
+     "estado": "Pagado",
+     "real": 75000,
+     "cuenta": "Efectivo"
+    },
+    {
+     "c": "Seguro viejo",
+     "p": 40000,
+     "cat": "Inventada",
+     "dia": 20,
+     "estado": "Pendiente",
+     "real": null,
+     "cuenta": ""
+    }
+   ],
+   "ingresos": [
+    {
+     "c": "Sueldo",
+     "p": 3000000,
+     "r": 3000000,
+     "cuenta": "Banco"
+    },
+    {
+     "c": "Extra",
+     "p": 0,
+     "r": 150000,
+     "cuenta": ""
+    }
+   ],
+   "movs": [
+    {
+     "id": "a11",
+     "c": "Mercado",
+     "v": 191000,
+     "cat": "Casa",
+     "f": "2026-11-06",
+     "cuenta": "Banco",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "b11",
+     "c": "Cine",
+     "v": 90000,
+     "cat": "Entretenimiento",
+     "f": "2026-11-12",
+     "cuenta": "Efectivo",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "c11",
+     "c": "Cena",
+     "v": 120000,
+     "cat": "Personal",
+     "f": "2026-11-15",
+     "cuenta": "",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "d11",
+     "c": "Bus",
+     "v": 45000,
+     "cat": "Transporte",
+     "f": "2026-11-03",
+     "cuenta": "Billetera digital",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "e11",
+     "c": "Retiro",
+     "v": 50000,
+     "cat": "Otros",
+     "f": "2026-11-04",
+     "cuenta": "Banco",
+     "tipo": "Transferencia",
+     "destino": "Efectivo",
+     "ahorro": null
+    },
+    {
+     "id": "g11",
+     "c": "Ahorro: Vacaciones (desde Banco)",
+     "v": 70000,
+     "cat": "Otros",
+     "f": "2026-11-20",
+     "cuenta": "",
+     "tipo": "Transferencia",
+     "destino": "Billetera digital",
+     "ahorro": null
+    },
+    {
+     "id": "h11",
+     "c": "Reparación",
+     "v": 120000,
+     "cat": "Casa",
+     "f": "2026-11-22",
+     "cuenta": "",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": 0
+    }
+   ]
+  },
+  {
+   "mes": "Diciembre",
+   "catPlan": {
+    "Casa": 300000,
+    "Entretenimiento": 200000,
+    "Personal": 100000
+   },
+   "metaPlan": {
+    "Fondo de emergencia": {
+     "p": 500000,
+     "r": 0,
+     "cuenta": ""
+    },
+    "Vacaciones": {
+     "p": 200000,
+     "r": 0,
+     "cuenta": ""
+    }
+   },
+   "ocio": 250000,
+   "fijos": [
+    {
+     "c": "Arriendo",
+     "p": 1000000,
+     "cat": "Casa",
+     "dia": 5,
+     "estado": "Pendiente",
+     "real": null,
+     "cuenta": "Banco"
+    },
+    {
+     "c": "Internet",
+     "p": 90000,
+     "cat": "Facturas",
+     "dia": 8,
+     "estado": "Pendiente",
+     "real": null,
+     "cuenta": ""
+    },
+    {
+     "c": "Gimnasio",
+     "p": 80000,
+     "cat": "Deporte",
+     "dia": 1,
+     "estado": "Pagado",
+     "real": 75000,
+     "cuenta": "Efectivo"
+    },
+    {
+     "c": "Seguro viejo",
+     "p": 40000,
+     "cat": "Inventada",
+     "dia": 20,
+     "estado": "Pendiente",
+     "real": null,
+     "cuenta": ""
+    }
+   ],
+   "ingresos": [
+    {
+     "c": "Sueldo",
+     "p": 3000000,
+     "r": null,
+     "cuenta": "Banco"
+    },
+    {
+     "c": "Extra",
+     "p": 0,
+     "r": null,
+     "cuenta": ""
+    }
+   ],
+   "movs": [
+    {
+     "id": "a12",
+     "c": "Mercado",
+     "v": 192000,
+     "cat": "Casa",
+     "f": "2026-12-06",
+     "cuenta": "Banco",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "b12",
+     "c": "Cine",
+     "v": 90000,
+     "cat": "Entretenimiento",
+     "f": "2026-12-12",
+     "cuenta": "Efectivo",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "c12",
+     "c": "Cena",
+     "v": 120000,
+     "cat": "Personal",
+     "f": "2026-12-15",
+     "cuenta": "",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "d12",
+     "c": "Bus",
+     "v": 45000,
+     "cat": "Transporte",
+     "f": "2026-12-03",
+     "cuenta": "Billetera digital",
+     "tipo": "Gasto",
+     "destino": "",
+     "ahorro": null
+    },
+    {
+     "id": "e12",
+     "c": "Retiro",
+     "v": 50000,
+     "cat": "Otros",
+     "f": "2026-12-04",
+     "cuenta": "Banco",
+     "tipo": "Transferencia",
+     "destino": "Efectivo",
+     "ahorro": null
+    },
+    {
+     "id": "g12",
+     "c": "Ahorro: Vacaciones (desde Banco)",
+     "v": 70000,
+     "cat": "Otros",
+     "f": "2026-12-20",
+     "cuenta": "",
+     "tipo": "Transferencia",
+     "destino": "Billetera digital",
+     "ahorro": null
+    }
+   ]
+  }
+ ]
+}

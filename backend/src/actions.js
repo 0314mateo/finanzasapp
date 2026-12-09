@@ -1,0 +1,668 @@
+// Acciones de la API. Mismo contrato que tenía Code.gs (Apps Script), pero sobre una base de datos real.
+import { MESES, MAXN, num, txt, leerMes, leerAnio, leerConfig, leerCuentas } from './calc.js';
+import { Fallo, fallo, cargarAjustes, cargarListas, cargarTodo } from './db.js';
+
+const MAX_FIJOS = 20, MAX_INGRESOS = 10, MAX_MOVS = 400;
+
+// ------------------------------------------------------------------ utilidades
+export function limpiarTexto(s, max) {                 // evita que un texto empiece como fórmula al exportarlo a una hoja
+  return txt(s).replace(/^[=+\-@\s]+/, '').trim().slice(0, max || 80);
+}
+const mismoNombre = (a, b) => txt(a).trim().toLowerCase() === txt(b).trim().toLowerCase();
+
+function mesNum(nombre) {
+  const i = MESES.indexOf(txt(nombre));
+  if (i < 0) fallo('Mes no válido');
+  return i + 1;
+}
+function mesesObjetivo(mes, alcance) {                 // 'todos' | 'siguientes' (desde ese mes) | solo ese mes
+  const k = mesNum(mes);
+  if (alcance === 'todos') return Array.from({ length: 12 }, (_, i) => i + 1);
+  if (alcance === 'siguientes') return Array.from({ length: 13 - k }, (_, i) => k + i);
+  return [k];
+}
+function fechaPartes(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(txt(iso));
+  if (!m) fallo('Fecha inválida');
+  const y = Number(m[1]), mes = Number(m[2]), d = Number(m[3]);
+  const t = new Date(Date.UTC(y, mes - 1, d));
+  if (t.getUTCMonth() !== mes - 1 || t.getUTCDate() !== d) fallo('Fecha inválida');
+  return { y, mes, d, iso: txt(iso) };
+}
+const nombresCats = D => D.cats.filter(c => c.n).map(c => c.n);
+const nombresCuentas = D => D.cuentas.filter(c => c.n).map(c => c.n);
+
+function cuentaValida(D, c) {
+  const v = txt(c);
+  if (v === '') return '';
+  if (nombresCuentas(D).indexOf(v) < 0) fallo('Cuenta no válida: ' + v);
+  return v;
+}
+const slotDeId = id => { const m = /^ah([0-7])-/.exec(txt(id)); return m ? Number(m[1]) : null; };
+
+// ------------------------------------------------------------------ movimientos
+function validarMovimiento(req, D, opc) {
+  const valor = Number(req.valor);
+  if (!isFinite(valor) || valor <= 0) fallo('El valor debe ser mayor que 0');
+  if (valor > 1e10) fallo('Valor demasiado grande');
+  const cat = txt(req.categoria);
+  if (nombresCats(D).indexOf(cat) < 0) fallo('Categoría no válida: ' + cat);
+  const tipo = txt(req.tipo) || 'Gasto';
+  if (['Gasto', 'Transferencia'].indexOf(tipo) < 0) fallo('Tipo no válido');
+  const cuenta = txt(req.cuenta);
+  const cuentas = nombresCuentas(D);
+  if (cuenta !== '' && cuentas.indexOf(cuenta) < 0) fallo('Cuenta no válida');
+  let destino = txt(req.destino);
+  if (destino !== '' && cuentas.indexOf(destino) < 0) fallo('Cuenta de destino no válida');
+  if (tipo === 'Transferencia' && cuentas.length >= 2 && opc && opc.sinOrigen) {
+    if (destino === '') fallo('Indica la cuenta de destino');
+  } else if (tipo === 'Transferencia' && cuentas.length >= 2) {
+    if (cuenta === '' || destino === '') fallo('En una transferencia indica la cuenta de origen y la de destino');
+    if (cuenta === destino) fallo('El origen y el destino no pueden ser la misma cuenta');
+  }
+  if (tipo !== 'Transferencia') destino = '';
+  const p = fechaPartes(req.fecha);
+  if (p.y !== D.st.year) fallo('La fecha es de ' + p.y + ' y el libro es de ' + D.st.year);
+  const concepto = limpiarTexto(req.concepto, 80) || cat;
+  return { valor, cat, tipo, cuenta, destino, p, concepto };
+}
+
+// sumar (delta > 0) o descontar (delta < 0) a lo aportado a una meta en un mes
+const sqlAporte = (db, uid, mes, pos, delta) => db.prepare(
+  "INSERT INTO meta_plan (user_id, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, '') " +
+  'ON CONFLICT (user_id, mes, pos) DO UPDATE SET real = real + excluded.real').bind(uid, mes, pos, delta);
+
+async function agregarMovimiento(db, uid, req, D, opc) {
+  const m = validarMovimiento(req, D, opc);
+  const id = limpiarTexto(req.id, 40);
+  if (!id) fallo('Falta el identificador del movimiento');
+  let slot = null;
+  if (req.ahorro !== undefined && req.ahorro !== null && req.ahorro !== '') {
+    slot = Number(req.ahorro);
+    if (!(slot >= 0 && slot < MAXN.metas) || slot !== Math.floor(slot)) fallo('Meta de ahorro no válida');
+    if (m.tipo !== 'Gasto') fallo('Solo un gasto se puede pagar con ahorro');
+    if (!D.metas[slot] || !D.metas[slot].n) fallo('Esa meta ya no existe');
+  }
+  const dup = await db.prepare('SELECT id, mes FROM movs WHERE user_id = ? AND cid = ?').bind(uid, id).first();
+  if (dup) return { ok: true, duplicado: true, mes: MESES[dup.mes - 1], row: dup.id };
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM movs WHERE user_id = ? AND mes = ?').bind(uid, m.p.mes).first();
+  if (n.n >= MAX_MOVS) fallo('En ' + MESES[m.p.mes - 1] + ' ya hay ' + MAX_MOVS + ' movimientos, que es el máximo');
+  const stmts = [db.prepare(
+    'INSERT INTO movs (user_id, cid, mes, concepto, valor, cat, fecha, cuenta, tipo, destino, ahorro) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(uid, id, m.p.mes, m.concepto, m.valor, m.cat, m.p.iso, m.cuenta, m.tipo, m.destino, slot)];
+  if (slot !== null) stmts.push(sqlAporte(db, uid, m.p.mes, slot, -m.valor));
+  const r = await db.batch(stmts);
+  return { ok: true, mes: MESES[m.p.mes - 1], row: r[0].meta.last_row_id };
+}
+
+async function filaMov(db, uid, req) {
+  const row = Number(req.row);
+  const r = await db.prepare('SELECT * FROM movs WHERE user_id = ? AND id = ?').bind(uid, row).first();
+  if (!r || (req.mes && r.mes !== mesNum(req.mes))) fallo('Fila fuera del registro');
+  const e = req.esperado;
+  if (e && (txt(r.concepto) !== txt(e.c) || Math.abs(num(r.valor) - Number(e.v)) > 0.5)) {
+    fallo('Ese movimiento cambió; actualiza la pantalla e inténtalo de nuevo');
+  }
+  return r;
+}
+
+async function editarMovimiento(db, uid, req, D) {
+  const m = validarMovimiento(req, D);
+  const ant = await filaMov(db, uid, req);
+  const slot = ant.ahorro === null || ant.ahorro === undefined ? null : ant.ahorro;
+  if (slot !== null && m.tipo !== 'Gasto') fallo('Un gasto pagado con ahorro sigue siendo un gasto');
+  const stmts = [db.prepare(
+    'UPDATE movs SET mes = ?, concepto = ?, valor = ?, cat = ?, fecha = ?, cuenta = ?, tipo = ?, destino = ? WHERE user_id = ? AND id = ?')
+    .bind(m.p.mes, m.concepto, m.valor, m.cat, m.p.iso, m.cuenta, m.tipo, m.destino, uid, ant.id)];
+  if (slot !== null) {
+    if (m.p.mes === ant.mes) { if (ant.valor !== m.valor) stmts.push(sqlAporte(db, uid, ant.mes, slot, ant.valor - m.valor)); }
+    else { stmts.push(sqlAporte(db, uid, ant.mes, slot, ant.valor)); stmts.push(sqlAporte(db, uid, m.p.mes, slot, -m.valor)); }
+  }
+  await db.batch(stmts);
+  return m.p.mes === ant.mes ? { ok: true, mes: MESES[m.p.mes - 1], row: ant.id } : { ok: true, mes: MESES[m.p.mes - 1], row: ant.id, movido: true };
+}
+
+async function borrarMovimiento(db, uid, req) {
+  const ant = await filaMov(db, uid, req);
+  const stmts = [db.prepare('DELETE FROM movs WHERE user_id = ? AND id = ?').bind(uid, ant.id)];
+  if (ant.ahorro !== null && ant.ahorro !== undefined) stmts.push(sqlAporte(db, uid, ant.mes, ant.ahorro, ant.valor));
+  await db.batch(stmts);
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------ gastos fijos
+async function marcarFijo(db, uid, req, D) {
+  const f = await db.prepare('SELECT id, mes FROM fijos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  if (!f || f.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un gasto fijo');
+  if (['Pagado', 'Pendiente'].indexOf(req.estado) < 0) fallo('Estado no válido');
+  const real = req.real === null || req.real === undefined || req.real === '' ? null : Number(req.real);
+  let nuevoReal = null;
+  if (req.estado === 'Pagado' && real !== null) {
+    if (!isFinite(real) || real < 0) fallo('Valor pagado no válido');
+    nuevoReal = real;
+  }
+  if (req.cuenta !== undefined) {
+    await db.prepare('UPDATE fijos SET estado = ?, real = ?, cuenta = ? WHERE user_id = ? AND id = ?').bind(req.estado, nuevoReal, cuentaValida(D, req.cuenta), uid, f.id).run();
+  } else {
+    await db.prepare('UPDATE fijos SET estado = ?, real = ? WHERE user_id = ? AND id = ?').bind(req.estado, nuevoReal, uid, f.id).run();
+  }
+  return { ok: true };
+}
+
+function validarFijo(req, D) {
+  const concepto = limpiarTexto(req.concepto, 60);
+  if (!concepto) fallo('Falta el nombre del gasto fijo');
+  const p = Number(req.presupuesto);
+  if (!isFinite(p) || p < 0 || p > 1e10) fallo('Valor no válido');
+  const cat = txt(req.categoria);
+  if (nombresCats(D).indexOf(cat) < 0) fallo('Categoría no válida: ' + cat);
+  const dia = req.dia === null || req.dia === undefined || req.dia === '' ? null : Number(req.dia);
+  if (dia !== null && (!isFinite(dia) || dia < 1 || dia > 31 || Math.floor(dia) !== dia)) fallo('El día debe estar entre 1 y 31');
+  return { concepto, p, cat, dia, cuenta: cuentaValida(D, req.cuenta) };
+}
+
+async function fijosDe(db, uid) {
+  return (await db.prepare('SELECT id, mes, concepto, estado FROM fijos WHERE user_id = ?').bind(uid).all()).results;
+}
+
+async function agregarFijo(db, uid, req, D) {
+  const f = validarFijo(req, D);
+  const todos = await fijosDe(db, uid);
+  const stmts = []; let hechos = 0, saltados = 0;
+  mesesObjetivo(req.mes, req.alcance).forEach(k => {
+    const delMes = todos.filter(x => x.mes === k);
+    if (delMes.some(x => mismoNombre(x.concepto, f.concepto)) || delMes.length >= MAX_FIJOS) { saltados++; return; }
+    stmts.push(db.prepare("INSERT INTO fijos (user_id, mes, concepto, p, cat, dia, estado, real, cuenta) VALUES (?, ?, ?, ?, ?, ?, 'Pendiente', NULL, ?)")
+      .bind(uid, k, f.concepto, f.p, f.cat, f.dia, f.cuenta));
+    hechos++;
+  });
+  if (!hechos && !req.suave) fallo('No se agregó: ya existe ese gasto fijo o no hay filas libres');
+  if (stmts.length) await db.batch(stmts);
+  return { ok: true, meses: hechos, saltados };
+}
+
+async function editarFijo(db, uid, req, D) {
+  const f = validarFijo(req, D);
+  const origen = await db.prepare('SELECT * FROM fijos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  if (!origen || origen.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un gasto fijo');
+  const todos = await fijosDe(db, uid);
+  const stmts = [];
+  mesesObjetivo(req.mes, req.alcance).forEach(k => {
+    const fila = k === origen.mes ? origen : todos.find(x => x.mes === k && mismoNombre(x.concepto, origen.concepto));
+    if (!fila) return;
+    stmts.push(db.prepare('UPDATE fijos SET concepto = ?, p = ?, cat = ?, dia = ?, cuenta = ? WHERE user_id = ? AND id = ?')
+      .bind(f.concepto, f.p, f.cat, f.dia, f.cuenta, uid, fila.id));
+  });
+  if (stmts.length) await db.batch(stmts);
+  return { ok: true, meses: stmts.length };
+}
+
+async function borrarFijo(db, uid, req) {
+  const origen = await db.prepare('SELECT * FROM fijos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  if (!origen || origen.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un gasto fijo');
+  const todos = await fijosDe(db, uid);
+  const stmts = []; let pagados = 0;
+  mesesObjetivo(req.mes, req.alcance).forEach(k => {
+    const fila = k === origen.mes ? origen : todos.find(x => x.mes === k && mismoNombre(x.concepto, origen.concepto));
+    if (!fila) return;
+    if (fila.estado === 'Pagado') { pagados++; return; }           // un pago registrado no se borra
+    stmts.push(db.prepare('DELETE FROM fijos WHERE user_id = ? AND id = ?').bind(uid, fila.id));
+  });
+  if (!stmts.length && pagados) fallo('Ese gasto ya está pagado: márcalo como pendiente antes de quitarlo');
+  if (stmts.length) await db.batch(stmts);
+  return { ok: true, meses: stmts.length, conservados: pagados };
+}
+
+async function copiarFijos(db, uid, req) {
+  const desde = mesNum(req.desde);
+  const todos = (await db.prepare('SELECT mes, concepto, p, cat, dia, cuenta FROM fijos WHERE user_id = ?').bind(uid).all()).results;
+  const fijos = todos.filter(f => f.mes === desde);
+  if (!fijos.length) fallo('En ' + req.desde + ' no hay gastos fijos para copiar');
+  const destinos = req.alcance === 'siguiente' ? (desde < 12 ? [desde + 1] : [])
+    : Array.from({ length: 12 }, (_, i) => i + 1).filter(k => k !== desde);
+  const stmts = []; const conDatos = []; let hechos = 0;
+  destinos.forEach(k => {
+    if (todos.some(f => f.mes === k)) { conDatos.push(MESES[k - 1]); return; }      // no se pisa lo que ya hay
+    fijos.forEach(f => stmts.push(db.prepare("INSERT INTO fijos (user_id, mes, concepto, p, cat, dia, estado, real, cuenta) VALUES (?, ?, ?, ?, ?, ?, 'Pendiente', NULL, ?)")
+      .bind(uid, k, f.concepto, f.p, f.cat, f.dia, f.cuenta)));
+    hechos++;
+  });
+  if (stmts.length) await db.batch(stmts);
+  return { ok: true, meses: hechos, conDatos };
+}
+
+// ------------------------------------------------------------------ ingresos
+async function fijarIngreso(db, uid, req, D) {
+  const i = await db.prepare('SELECT id, mes FROM ingresos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  if (!i || i.mes !== mesNum(req.mes)) fallo('Fila fuera de los ingresos');
+  const real = Number(req.real);
+  if (!isFinite(real) || real < 0) fallo('Valor no válido');
+  if (req.cuenta !== undefined) await db.prepare('UPDATE ingresos SET real = ?, cuenta = ? WHERE user_id = ? AND id = ?').bind(real, cuentaValida(D, req.cuenta), uid, i.id).run();
+  else await db.prepare('UPDATE ingresos SET real = ? WHERE user_id = ? AND id = ?').bind(real, uid, i.id).run();
+  return { ok: true };
+}
+
+async function agregarIngreso(db, uid, req, D) {
+  const k = mesNum(req.mes);
+  const concepto = limpiarTexto(req.concepto, 60);
+  if (!concepto) fallo('Falta el concepto del ingreso');
+  const real = Number(req.real);
+  const pres = req.presupuesto === undefined || req.presupuesto === null ? 0 : Number(req.presupuesto);
+  if (!isFinite(real) || real < 0) fallo('Valor no válido');
+  if (!isFinite(pres) || pres < 0) fallo('Valor no válido');
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM ingresos WHERE user_id = ? AND mes = ?').bind(uid, k).first();
+  if (n.n >= MAX_INGRESOS) fallo('No hay filas libres en Ingresos de ' + req.mes);
+  const cuenta = req.cuenta !== undefined ? cuentaValida(D, req.cuenta) : '';
+  const r = await db.prepare('INSERT INTO ingresos (user_id, mes, concepto, p, real, cuenta) VALUES (?, ?, ?, ?, ?, ?)').bind(uid, k, concepto, pres, real, cuenta).run();
+  return { ok: true, row: r.meta.last_row_id };
+}
+
+async function ingresosDe(db, uid) {
+  return (await db.prepare('SELECT id, mes, concepto, real FROM ingresos WHERE user_id = ?').bind(uid).all()).results;
+}
+
+async function planIngreso(db, uid, req, D) {
+  const concepto = limpiarTexto(req.concepto, 60);
+  if (!concepto) fallo('Falta el nombre del ingreso');
+  const p = Number(req.presupuesto);
+  if (!isFinite(p) || p < 0 || p > 1e12) fallo('Valor no válido');
+  const cuenta = req.cuenta === undefined ? '' : cuentaValida(D, req.cuenta);
+  const todos = await ingresosDe(db, uid);
+  const stmts = [];
+  mesesObjetivo(req.mes || MESES[0], req.alcance || 'todos').forEach(k => {
+    const delMes = todos.filter(x => x.mes === k);
+    if (delMes.some(x => mismoNombre(x.concepto, concepto)) || delMes.length >= MAX_INGRESOS) return;
+    stmts.push(db.prepare('INSERT INTO ingresos (user_id, mes, concepto, p, real, cuenta) VALUES (?, ?, ?, ?, NULL, ?)').bind(uid, k, concepto, p, cuenta));
+  });
+  if (stmts.length) await db.batch(stmts);
+  return { ok: true, meses: stmts.length };
+}
+
+async function editarIngresoPlan(db, uid, req, D) {
+  const concepto = limpiarTexto(req.concepto, 60);
+  if (!concepto) fallo('Falta el nombre del ingreso');
+  const p = Number(req.presupuesto);
+  if (!isFinite(p) || p < 0 || p > 1e12) fallo('Valor no válido');
+  const cuenta = req.cuenta === undefined ? undefined : cuentaValida(D, req.cuenta);
+  const origen = await db.prepare('SELECT * FROM ingresos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  if (!origen || origen.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un ingreso');
+  const todos = await ingresosDe(db, uid);
+  const stmts = [];
+  mesesObjetivo(req.mes, req.alcance).forEach(k => {
+    const fila = k === origen.mes ? origen : todos.find(x => x.mes === k && mismoNombre(x.concepto, origen.concepto));
+    if (!fila) return;
+    if (cuenta !== undefined) stmts.push(db.prepare('UPDATE ingresos SET concepto = ?, p = ?, cuenta = ? WHERE user_id = ? AND id = ?').bind(concepto, p, cuenta, uid, fila.id));
+    else stmts.push(db.prepare('UPDATE ingresos SET concepto = ?, p = ? WHERE user_id = ? AND id = ?').bind(concepto, p, uid, fila.id));
+  });
+  if (stmts.length) await db.batch(stmts);
+  return { ok: true, meses: stmts.length };
+}
+
+async function borrarIngresoPlan(db, uid, req) {
+  const origen = await db.prepare('SELECT * FROM ingresos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  if (!origen || origen.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un ingreso');
+  const todos = await ingresosDe(db, uid);
+  const stmts = []; let recibidos = 0;
+  mesesObjetivo(req.mes, req.alcance).forEach(k => {
+    const fila = k === origen.mes ? origen : todos.find(x => x.mes === k && mismoNombre(x.concepto, origen.concepto));
+    if (!fila) return;
+    if (num(fila.real) > 0) { recibidos++; return; }                 // un ingreso ya recibido no se borra
+    stmts.push(db.prepare('DELETE FROM ingresos WHERE user_id = ? AND id = ?').bind(uid, fila.id));
+  });
+  if (!stmts.length && recibidos) fallo('Ese ingreso ya tiene un valor recibido: pon el valor en 0 antes de quitarlo');
+  if (stmts.length) await db.batch(stmts);
+  return { ok: true, meses: stmts.length, conservados: recibidos };
+}
+
+// ------------------------------------------------------------------ ahorro y metas
+async function aportarAhorro(db, uid, req, D) {
+  const k = mesNum(req.mes);
+  const row = Number(req.row);
+  if (!(row >= 31 && row < 31 + MAXN.metas)) fallo('Fila fuera de ahorro');
+  const pos = row - 31;
+  const meta = D.metas[pos] && D.metas[pos].n;
+  if (!meta) fallo('Esa fila no tiene una meta');
+  const monto = Number(req.monto);
+  if (!isFinite(monto) || monto === 0) fallo('Monto no válido');
+  const destino = txt(req.destino);
+  if (destino !== '') {
+    // el ahorro pasa a otra cuenta propia: queda como entrada a esa cuenta (el dinero sigue siendo tuyo)
+    if (!(monto > 0)) fallo('Un aporte a otra cuenta debe ser mayor que 0');
+    const cuentas = nombresCuentas(D);
+    if (cuentas.indexOf(destino) < 0) fallo('Cuenta de destino no válida');
+    const origen = txt(req.cuenta);
+    if (origen === '') fallo('Indica de qué cuenta sale el dinero');
+    if (origen === destino) fallo('La cuenta de origen y la de destino no pueden ser la misma');
+    const id = limpiarTexto(req.id, 40);
+    if (!id) fallo('Falta el identificador del aporte');
+    const f = fechaPartes(req.fecha);
+    if (f.mes !== k) fallo('La fecha debe ser de ' + req.mes);
+    const cats = nombresCats(D);
+    const pedida = txt(req.categoria);
+    if (pedida !== '' && cats.indexOf(pedida) < 0) fallo('Categoría no válida: ' + pedida);
+    const r = await agregarMovimiento(db, uid, { id, concepto: 'Ahorro: ' + meta + ' (desde ' + origen + ')', valor: monto,
+      categoria: pedida || (cats.indexOf('Otros') >= 0 ? 'Otros' : cats[0]), fecha: req.fecha, cuenta: '', destino, tipo: 'Transferencia' }, D, { sinOrigen: true });
+    if (r.duplicado) return { ok: true, duplicado: true };
+  }
+  const cuentaOrigen = req.cuenta !== undefined && txt(req.cuenta) !== '' ? cuentaValida(D, req.cuenta) : null;
+  if (cuentaOrigen !== null) {
+    await db.prepare('INSERT INTO meta_plan (user_id, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT (user_id, mes, pos) DO UPDATE SET real = real + excluded.real, cuenta = excluded.cuenta')
+      .bind(uid, k, pos, monto, cuentaOrigen).run();
+  } else {
+    await sqlAporte(db, uid, k, pos, monto).run();
+  }
+  return { ok: true };
+}
+
+async function corregirAhorro(db, uid, req, D) {
+  const k = mesNum(req.mes);
+  const row = Number(req.row);
+  if (!(row >= 31 && row < 31 + MAXN.metas)) fallo('Fila fuera de ahorro');
+  const pos = row - 31;
+  if (!D.metas[pos] || !D.metas[pos].n) fallo('Esa fila no tiene una meta');
+  const real = Number(req.real);
+  if (!isFinite(real) || real < 0 || real > 1e12) fallo('Valor no válido');
+  await db.prepare("INSERT INTO meta_plan (user_id, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, '') ON CONFLICT (user_id, mes, pos) DO UPDATE SET real = excluded.real, cuenta = CASE WHEN excluded.real = 0 THEN '' ELSE cuenta END")
+    .bind(uid, k, pos, real).run();
+  return { ok: true };
+}
+
+async function planPresupuesto(db, uid, req, D) {
+  const valor = Number(req.valor);
+  if (!isFinite(valor) || valor < 0 || valor > 1e12) fallo('Valor no válido');
+  const meses = mesesObjetivo(req.mes || MESES[0], req.alcance || 'todos');
+  let stmts;
+  if (req.tipo === 'categoria') {
+    const pos = D.cats.findIndex(c => c.n && c.n === txt(req.nombre));
+    if (pos < 0) fallo('Categoría no válida: ' + txt(req.nombre));
+    stmts = meses.map(k => db.prepare('INSERT INTO cat_plan (user_id, mes, pos, valor) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, mes, pos) DO UPDATE SET valor = excluded.valor').bind(uid, k, pos, valor));
+  } else if (req.tipo === 'meta') {
+    const pos = D.metas.findIndex(c => c.n && c.n === txt(req.nombre));
+    if (pos < 0) fallo('Meta no válida: ' + txt(req.nombre));
+    stmts = meses.map(k => db.prepare("INSERT INTO meta_plan (user_id, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT (user_id, mes, pos) DO UPDATE SET plan = excluded.plan").bind(uid, k, pos, valor));
+  } else fallo('Tipo no válido');
+  await db.batch(stmts);
+  return { ok: true, meses: meses.length };
+}
+
+async function presupuestoOcio(db, uid, req) {
+  const auto = req.monto === null || req.monto === undefined || req.monto === '';
+  const monto = auto ? null : Number(req.monto);
+  if (!auto && (!isFinite(monto) || monto < 0 || monto > 1e12)) fallo('Valor no válido');
+  const meses = mesesObjetivo(req.mes || MESES[0], req.alcance || 'este');
+  await db.batch(meses.map(k => auto
+    ? db.prepare('DELETE FROM ocio_plan WHERE user_id = ? AND mes = ?').bind(uid, k)
+    : db.prepare('INSERT INTO ocio_plan (user_id, mes, monto) VALUES (?, ?, ?) ON CONFLICT (user_id, mes) DO UPDATE SET monto = excluded.monto').bind(uid, k, monto)));
+  return { ok: true, meses: meses.length };
+}
+
+const nombreMetaIgual = (D, nombre) => D.metas.findIndex(m => m.n && mismoNombre(m.n, nombre));
+
+async function agregarMeta(db, uid, req, D) {
+  const nombre = limpiarTexto(req.nombre, 60);
+  if (!nombre) fallo('Falta el nombre de la meta');
+  const obj = req.objetivo === null || req.objetivo === undefined || req.objetivo === '' ? null : Number(req.objetivo);
+  if (obj !== null && (!isFinite(obj) || obj < 0 || obj > 1e12)) fallo('Objetivo no válido');
+  const mensual = req.mensual === null || req.mensual === undefined || req.mensual === '' ? 0 : Number(req.mensual);
+  if (!isFinite(mensual) || mensual < 0 || mensual > 1e12) fallo('Aporte mensual no válido');
+  if (nombreMetaIgual(D, nombre) >= 0) fallo('Ya existe una meta con ese nombre');
+  const libre = D.metas.findIndex(m => !m.n);
+  if (libre < 0) fallo('Ya tienes 8 metas, que es el máximo. Quita una desde el asistente de configuración.');
+  await db.prepare('INSERT INTO metas (user_id, pos, name, obj) VALUES (?, ?, ?, ?)').bind(uid, libre, nombre, obj).run();
+  D.metas[libre] = { n: nombre, obj };
+  let meses = 0;
+  if (mensual > 0) meses = (await planPresupuesto(db, uid, { tipo: 'meta', nombre, valor: mensual, mes: req.mes || MESES[0], alcance: req.alcance || 'siguientes' }, D)).meses;
+  return { ok: true, meses };
+}
+
+async function editarMeta(db, uid, req, D) {
+  const pos = nombreMetaIgual(D, req.nombre);
+  if (pos < 0) fallo('No encuentro la meta «' + txt(req.nombre) + '»');
+  const nuevo = limpiarTexto(req.nuevoNombre === undefined ? req.nombre : req.nuevoNombre, 60);
+  if (!nuevo) fallo('Falta el nombre de la meta');
+  D.metas.forEach((m, j) => { if (j !== pos && m.n && mismoNombre(m.n, nuevo)) fallo('Ya existe una meta con ese nombre'); });
+  const obj = req.objetivo === null || req.objetivo === undefined || req.objetivo === '' ? null : Number(req.objetivo);
+  if (obj !== null && (!isFinite(obj) || obj < 0 || obj > 1e12)) fallo('Objetivo no válido');
+  let meses = 0;
+  if (req.mensual !== undefined && req.mensual !== null && req.mensual !== '') {
+    const m = Number(req.mensual);
+    if (!isFinite(m) || m < 0 || m > 1e12) fallo('Aporte mensual no válido');
+    meses = (await planPresupuesto(db, uid, { tipo: 'meta', nombre: D.metas[pos].n, valor: m, mes: req.mes || MESES[0], alcance: req.alcance || 'siguientes' }, D)).meses;
+  }
+  const viejo = D.metas[pos].n;
+  const stmts = [db.prepare('UPDATE metas SET name = ?, obj = ? WHERE user_id = ? AND pos = ?').bind(nuevo, obj, uid, pos)];
+  if (viejo !== nuevo) {                      // los traslados registrados para esta meta llevan su nombre en el concepto
+    const a = 'Ahorro: ' + viejo + ' (desde ';
+    stmts.push(db.prepare("UPDATE movs SET concepto = ? || substr(concepto, ?) WHERE user_id = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?")
+      .bind('Ahorro: ' + nuevo + ' (desde ', a.length + 1, uid, a.length, a));
+  }
+  await db.batch(stmts);
+  return { ok: true, meses };
+}
+
+async function borrarMeta(db, uid, req, D) {
+  const pos = nombreMetaIgual(D, req.nombre);
+  if (pos < 0) fallo('No encuentro la meta «' + txt(req.nombre) + '»');
+  const nombre = D.metas[pos].n;
+  const ap = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(real), 0) AS total FROM meta_plan WHERE user_id = ? AND pos = ? AND real <> 0').bind(uid, pos).first();
+  if (ap.n && !req.forzar) return { ok: true, pendiente: true, aportes: ap.total, meses: ap.n };
+  const prefijo = 'Ahorro: ' + nombre + ' (desde ';
+  const tr = await db.prepare("SELECT COUNT(*) AS n FROM movs WHERE user_id = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?").bind(uid, prefijo.length, prefijo).first();
+  await db.batch([
+    db.prepare("DELETE FROM movs WHERE user_id = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?").bind(uid, prefijo.length, prefijo),
+    db.prepare('UPDATE movs SET ahorro = NULL WHERE user_id = ? AND ahorro = ?').bind(uid, pos),     // esos gastos siguen siendo gastos normales
+    db.prepare('DELETE FROM meta_plan WHERE user_id = ? AND pos = ?').bind(uid, pos),
+    db.prepare('DELETE FROM metas WHERE user_id = ? AND pos = ?').bind(uid, pos)
+  ]);
+  return { ok: true, meses: ap.n, traslados: tr.n };
+}
+
+// ------------------------------------------------------------------ cuentas, listas, inicio, asistente
+async function saldoInicial(db, uid, req, D) {
+  const pos = D.cuentas.findIndex(c => c.n && c.n === txt(req.cuenta));
+  if (pos < 0) fallo('Cuenta no válida');
+  const valor = Number(req.valor);
+  if (!isFinite(valor) || Math.abs(valor) > 1e12) fallo('Valor no válido');
+  await db.prepare('UPDATE cuentas SET ini = ? WHERE user_id = ? AND pos = ?').bind(valor, uid, pos).run();
+  return { ok: true };
+}
+
+function normalizarLista(arr, largo, etiqueta, extra) {
+  if (!Array.isArray(arr) || arr.length > largo) fallo('Lista de ' + etiqueta + ' no válida');
+  const out = [], vistos = {};
+  for (let i = 0; i < largo; i++) {
+    const it = arr[i] || {};
+    const n = limpiarTexto(it.n, 40);
+    if (n) {
+      if (vistos[n.toLowerCase()]) fallo('«' + n + '» está repetida en ' + etiqueta);
+      vistos[n.toLowerCase()] = true;
+    }
+    out.push({ pos: i, n, extra: extra(it, n) });
+  }
+  return out;
+}
+
+async function guardarListas(db, uid, req, D) {
+  const cats = normalizarLista(req.categorias, MAXN.cats, 'categorías', (it, n) => (n && it.ocio ? 1 : 0));
+  const cuentas = normalizarLista(req.cuentas, MAXN.cuentas, 'cuentas', (it, n) => {
+    const v = it.ini === null || it.ini === undefined || it.ini === '' ? 0 : Number(it.ini);
+    if (!isFinite(v) || Math.abs(v) > 1e12) fallo('Saldo inicial no válido');
+    return n ? v : 0;
+  });
+  const metas = normalizarLista(req.metas, MAXN.metas, 'metas', (it, n) => {
+    const v = it.obj === null || it.obj === undefined || it.obj === '' ? null : Number(it.obj);
+    if (v !== null && (!isFinite(v) || v < 0 || v > 1e12)) fallo('Objetivo no válido');
+    return n ? v : null;
+  });
+  if (!cats.some(c => c.n)) fallo('Debe haber al menos una categoría');
+  // lo que ya se usa en algún movimiento no se puede quitar ni renombrar
+  const uso = {
+    cats: new Set((await db.prepare("SELECT cat AS n FROM movs WHERE user_id = ? UNION SELECT cat FROM fijos WHERE user_id = ?").bind(uid, uid).all()).results.map(r => r.n)),
+    cuentas: new Set((await db.prepare("SELECT cuenta AS n FROM movs WHERE user_id = ? UNION SELECT destino FROM movs WHERE user_id = ? UNION SELECT cuenta FROM fijos WHERE user_id = ? UNION SELECT cuenta FROM ingresos WHERE user_id = ? UNION SELECT cuenta FROM meta_plan WHERE user_id = ?").bind(uid, uid, uid, uid, uid).all()).results.map(r => r.n)),
+    metas: new Set((await db.prepare('SELECT DISTINCT pos FROM meta_plan WHERE user_id = ? AND (plan <> 0 OR real <> 0)').bind(uid).all()).results.map(r => r.pos))
+  };
+  const bloqueados = [];
+  cats.forEach((c, i) => { const antes = D.cats[i].n; if (antes && antes !== c.n && uso.cats.has(antes)) bloqueados.push('la categoría «' + antes + '»'); });
+  cuentas.forEach((c, i) => { const antes = D.cuentas[i].n; if (antes && antes !== c.n && uso.cuentas.has(antes)) bloqueados.push('la cuenta «' + antes + '»'); });
+  metas.forEach((c, i) => { const antes = D.metas[i].n; if (antes && !c.n && uso.metas.has(i)) bloqueados.push('la meta «' + antes + '»'); });
+  if (bloqueados.length) fallo('Ya tiene movimientos y no se puede quitar ni renombrar: ' + bloqueados.join(', ') + '.');
+  const j = (arr, f) => JSON.stringify(arr.filter(x => x.n).map(f));
+  await db.batch([
+    db.prepare('DELETE FROM cats WHERE user_id = ?').bind(uid),
+    db.prepare('DELETE FROM cuentas WHERE user_id = ?').bind(uid),
+    db.prepare('DELETE FROM metas WHERE user_id = ?').bind(uid),
+    db.prepare("INSERT INTO cats (user_id, pos, name, ocio) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(cats, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
+    db.prepare("INSERT INTO cuentas (user_id, pos, name, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(cuentas, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
+    db.prepare("INSERT INTO metas (user_id, pos, name, obj) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(metas, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
+    db.prepare('DELETE FROM cat_plan WHERE user_id = ? AND pos NOT IN (SELECT pos FROM cats WHERE user_id = ?)').bind(uid, uid),
+    db.prepare('DELETE FROM meta_plan WHERE user_id = ? AND pos NOT IN (SELECT pos FROM metas WHERE user_id = ?)').bind(uid, uid)
+  ]);
+  return { ok: true };
+}
+
+async function cambiarInicio(db, uid, req) {
+  const k = mesNum(req.mes);
+  await db.prepare('UPDATE settings SET inicio = ? WHERE user_id = ?').bind(k, uid).run();
+  return { ok: true, inicio: MESES[k - 1] };
+}
+
+async function marcarAsistente(db, uid, req) {
+  if (['hecho', 'omitido', 'pendiente'].indexOf(req.estado) < 0) fallo('Estado no válido');
+  await db.prepare('UPDATE settings SET asistente = ? WHERE user_id = ?').bind(req.estado, uid).run();
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------ exportar / importar (mismo formato)
+export function exportar(D) {
+  const meses = [];
+  for (let k = 1; k <= 12; k++) {
+    const catPlan = {}, metaPlan = {};
+    D.cats.forEach((c, pos) => { if (c.n && D.catPlan.has(k + ':' + pos)) catPlan[c.n] = D.catPlan.get(k + ':' + pos); });
+    D.metas.forEach((m, pos) => {
+      const p = D.metaPlan.get(k + ':' + pos);
+      if (m.n && p) metaPlan[m.n] = { p: p.plan, r: p.real, cuenta: p.cuenta };
+    });
+    meses.push({
+      mes: MESES[k - 1], catPlan, metaPlan, ocio: D.ocioPlan.has(k) ? D.ocioPlan.get(k) : null,
+      fijos: D.fijos.filter(f => f.mes === k).map(f => ({ c: f.c, p: f.p, cat: f.cat, dia: f.dia, estado: f.estado, real: f.real, cuenta: f.cuenta })),
+      ingresos: D.ingresos.filter(x => x.mes === k).map(x => ({ c: x.c, p: x.p, r: x.real, cuenta: x.cuenta })),
+      movs: D.movs.filter(m => m.mes === k).map(m => ({ id: m.cid, c: m.c, v: m.v, cat: m.cat, f: m.f, cuenta: m.cuenta, tipo: m.tipo, destino: m.destino, ahorro: m.ahorro }))
+    });
+  }
+  return {
+    version: 1, year: D.st.year, inicio: MESES[D.st.inicio - 1], asistente: D.st.asistente,
+    cats: D.cats.map(c => ({ n: c.n, ocio: !!c.ocio })), cuentas: D.cuentas.map(c => ({ n: c.n, ini: c.ini || 0 })),
+    metas: D.metas.map(m => ({ n: m.n, obj: m.obj === undefined ? null : m.obj })), meses
+  };
+}
+
+// Reemplaza TODOS los datos de la persona por los del archivo (atómico: o entra todo o no entra nada)
+export async function importar(db, uid, data) {
+  if (!data || typeof data !== 'object') fallo('Archivo de datos no válido');
+  const year = Number(data.year);
+  if (!(year >= 2000 && year <= 2100)) fallo('Año no válido');
+  const listas = (arr, largo, et) => {
+    if (!Array.isArray(arr) || arr.length > largo) fallo('Lista de ' + et + ' no válida');
+    return arr.map((x, pos) => ({ pos, n: limpiarTexto(x && x.n, 40), x })).filter(x => x.n);
+  };
+  const cats = listas(data.cats, MAXN.cats, 'categorías'), cuentas = listas(data.cuentas, MAXN.cuentas, 'cuentas'), metas = listas(data.metas, MAXN.metas, 'metas');
+  if (!cats.length) fallo('Debe haber al menos una categoría');
+  const posCat = n => { const i = cats.find(c => c.n === n); return i ? i.pos : -1; };
+  const posMeta = n => { const i = metas.find(c => c.n === n); return i ? i.pos : -1; };
+  if (!Array.isArray(data.meses) || data.meses.length > 12) fallo('Meses no válidos');
+  const catPlan = [], metaPlan = [], ocio = [], fijos = [], ingresos = [], movs = [];
+  const nf = v => (v === null || v === undefined || v === '' ? null : (isFinite(Number(v)) ? Number(v) : null));
+  const vistos = new Set();
+  data.meses.forEach(m => {
+    const k = mesNum(m.mes);
+    Object.keys(m.catPlan || {}).forEach(n => { const p = posCat(n); if (p >= 0) catPlan.push({ mes: k, pos: p, valor: num(Number(m.catPlan[n])) }); });
+    Object.keys(m.metaPlan || {}).forEach(n => { const p = posMeta(n), v = m.metaPlan[n] || {}; if (p >= 0) metaPlan.push({ mes: k, pos: p, plan: num(Number(v.p)), real: num(Number(v.r)), cuenta: txt(v.cuenta) }); });
+    if (m.ocio !== null && m.ocio !== undefined && isFinite(Number(m.ocio))) ocio.push({ mes: k, monto: Number(m.ocio) });
+    (m.fijos || []).forEach(f => fijos.push({ mes: k, c: limpiarTexto(f.c, 60), p: num(Number(f.p)), cat: txt(f.cat), dia: nf(f.dia) || null, estado: f.estado === 'Pagado' ? 'Pagado' : 'Pendiente', real: f.estado === 'Pagado' ? nf(f.real) : null, cuenta: txt(f.cuenta) }));
+    (m.ingresos || []).forEach(x => ingresos.push({ mes: k, c: limpiarTexto(x.c, 60), p: num(Number(x.p)), real: nf(x.r), cuenta: txt(x.cuenta) }));
+    (m.movs || []).forEach((x, i) => {
+      let cid = limpiarTexto(String(x.id || ''), 40).replace(/^ah[0-7]-/, '');
+      if (!cid || vistos.has(cid)) cid = ('imp-' + k + '-' + i + '-' + Math.random().toString(36).slice(2, 8));
+      vistos.add(cid);
+      let ah = x.ahorro === null || x.ahorro === undefined || x.ahorro === '' ? slotDeId(x.id) : Number(x.ahorro);
+      if (ah !== null && !(ah >= 0 && ah < MAXN.metas)) ah = null;
+      const f = txt(x.f);
+      movs.push({ cid, mes: k, c: limpiarTexto(x.c, 80) || txt(x.cat), v: num(Number(x.v)), cat: txt(x.cat), f, cuenta: txt(x.cuenta), tipo: x.tipo === 'Transferencia' ? 'Transferencia' : 'Gasto', destino: txt(x.destino), ahorro: ah });
+    });
+  });
+  const inicio = MESES.indexOf(txt(data.inicio)) + 1 || 1;
+  const J = JSON.stringify;
+  const ins = (tabla, cols, valores) => db.prepare(
+    'INSERT INTO ' + tabla + ' (user_id, ' + cols.map(c => c[0]).join(', ') + ") SELECT ?, " + cols.map(c => "json_extract(value, '$." + c[1] + "')").join(', ') + ' FROM json_each(?)').bind(uid, J(valores));
+  await db.batch([
+    ...['cats', 'cuentas', 'metas', 'cat_plan', 'meta_plan', 'ocio_plan', 'fijos', 'ingresos', 'movs'].map(t => db.prepare('DELETE FROM ' + t + ' WHERE user_id = ?').bind(uid)),
+    db.prepare('UPDATE settings SET year = ?, inicio = ?, asistente = ? WHERE user_id = ?').bind(year, inicio, ['hecho', 'omitido', 'pendiente'].indexOf(data.asistente) >= 0 ? data.asistente : 'hecho', uid),
+    ins('cats', [['pos', 'pos'], ['name', 'n'], ['ocio', 'o']], cats.map(c => ({ pos: c.pos, n: c.n, o: c.x.ocio ? 1 : 0 }))),
+    ins('cuentas', [['pos', 'pos'], ['name', 'n'], ['ini', 'i']], cuentas.map(c => ({ pos: c.pos, n: c.n, i: num(Number(c.x.ini)) }))),
+    ins('metas', [['pos', 'pos'], ['name', 'n'], ['obj', 'o']], metas.map(c => ({ pos: c.pos, n: c.n, o: nf(c.x.obj) }))),
+    ins('cat_plan', [['mes', 'mes'], ['pos', 'pos'], ['valor', 'valor']], catPlan),
+    ins('meta_plan', [['mes', 'mes'], ['pos', 'pos'], ['plan', 'plan'], ['real', 'real'], ['cuenta', 'cuenta']], metaPlan),
+    ins('ocio_plan', [['mes', 'mes'], ['monto', 'monto']], ocio),
+    ins('fijos', [['mes', 'mes'], ['concepto', 'c'], ['p', 'p'], ['cat', 'cat'], ['dia', 'dia'], ['estado', 'estado'], ['real', 'real'], ['cuenta', 'cuenta']], fijos),
+    ins('ingresos', [['mes', 'mes'], ['concepto', 'c'], ['p', 'p'], ['real', 'real'], ['cuenta', 'cuenta']], ingresos),
+    ins('movs', [['cid', 'cid'], ['mes', 'mes'], ['concepto', 'c'], ['valor', 'v'], ['cat', 'cat'], ['fecha', 'f'], ['cuenta', 'cuenta'], ['tipo', 'tipo'], ['destino', 'destino'], ['ahorro', 'ahorro']], movs)
+  ]);
+  return { ok: true, movimientos: movs.length, fijos: fijos.length, ingresos: ingresos.length };
+}
+
+// ------------------------------------------------------------------ despachador
+const ESCRIBEN_CON_LISTAS = new Set(['add', 'update', 'setFixed', 'setIncome', 'addIncome', 'addSaving', 'setOpening', 'addFixed', 'editFixed',
+  'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists']);
+
+export async function despachar(env, uid, req, ahora) {
+  const db = env.DB;
+  const a = req.action;
+  switch (a) {
+    case 'ping': return { ok: true };
+    case 'bootstrap': {
+      const D = await cargarTodo(db, uid);
+      const mes = req.mes ? mesNum(req.mes) : mesNum(leerConfig(D, ahora).mesActual);
+      return { ok: true, config: leerConfig(D, ahora), month: leerMes(D, mes) };
+    }
+    case 'month': { const D = await cargarTodo(db, uid); return { ok: true, month: leerMes(D, mesNum(req.mes)) }; }
+    case 'year': { const D = await cargarTodo(db, uid); return { ok: true, year: leerAnio(D, ahora) }; }
+    case 'accounts': { const D = await cargarTodo(db, uid); return { ok: true, cuentas: leerCuentas(D) }; }
+    case 'export': { const D = await cargarTodo(db, uid); return { ok: true, data: exportar(D) }; }
+    case 'import': return importar(db, uid, req.data);
+    case 'delete': return borrarMovimiento(db, uid, req);
+    case 'delFixed': return borrarFijo(db, uid, req);
+    case 'delIncome': return borrarIngresoPlan(db, uid, req);
+    case 'setOcio': return presupuestoOcio(db, uid, req);
+    case 'setStart': return cambiarInicio(db, uid, req);
+    case 'wizard': return marcarAsistente(db, uid, req);
+    case 'copyFixed': return copiarFijos(db, uid, req);
+    // el servidor guarda copias de la base de datos por su cuenta; estas acciones se conservan para que la app anterior no falle
+    case 'backupStatus': case 'backupNow': case 'backupOn': case 'backupOff':
+      return { ok: true, copias: { servidor: true } };
+    default: break;
+  }
+  if (!ESCRIBEN_CON_LISTAS.has(a)) fallo('Acción desconocida: ' + a);
+  const D = await cargarListas(db, uid);
+  switch (a) {
+    case 'add': return agregarMovimiento(db, uid, req, D);
+    case 'update': return editarMovimiento(db, uid, req, D);
+    case 'setFixed': return marcarFijo(db, uid, req, D);
+    case 'setIncome': return fijarIngreso(db, uid, req, D);
+    case 'addIncome': return agregarIngreso(db, uid, req, D);
+    case 'addSaving': return aportarAhorro(db, uid, req, D);
+    case 'setOpening': return saldoInicial(db, uid, req, D);
+    case 'addFixed': return agregarFijo(db, uid, req, D);
+    case 'editFixed': return editarFijo(db, uid, req, D);
+    case 'addIncomePlan': return planIngreso(db, uid, req, D);
+    case 'editIncome': return editarIngresoPlan(db, uid, req, D);
+    case 'addGoal': return agregarMeta(db, uid, req, D);
+    case 'editGoal': return editarMeta(db, uid, req, D);
+    case 'delGoal': return borrarMeta(db, uid, req, D);
+    case 'fixSaving': return corregirAhorro(db, uid, req, D);
+    case 'setPlan': return planPresupuesto(db, uid, req, D);
+    case 'setLists': return guardarListas(db, uid, req, D);
+    default: fallo('Acción desconocida: ' + a);
+  }
+}
+
+export { Fallo, cargarAjustes };
