@@ -1,0 +1,36 @@
+# Cada vez que subes cambios a la rama main: se prueban, se actualiza la base de datos y se publica la nueva versión.
+name: Desplegar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: desplegar
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Pruebas del servidor
+        run: node --test backend/test/api.test.mjs
+      - name: Actualizar la base de datos y publicar
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          preCommands: npx wrangler d1 migrations apply finanzas --remote
+          command: deploy
+          secrets: |
+            PEPPER
+        env:
+          PEPPER: ${{ secrets.PEPPER }}
