@@ -94,6 +94,8 @@ function sheetSettings() {
   const dentro = !!c.token;
   openSheet(`<h2>Ajustes</h2>
     ${dentro ? `<div class="item"><span class="muted">Cuenta</span><br><b>${esc(c.email)}</b></div>` : c.demo ? '<div class="item"><span class="muted">Estás viendo datos de ejemplo.</span></div>' : ''}
+    <label>Apariencia</label>
+    <select class="field" id="tema">${[['auto', 'Automática (según tu dispositivo)'], ['oscuro', 'Oscura'], ['claro', 'Clara']].map(([v, t]) => `<option value="${v}" ${(store.get('tema', 'auto')) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     ${dentro && S.config ? `<div style="height:10px"></div><button class="btn sec" data-a="wzStart">Asistente de configuración</button>` : ''}
     ${dentro ? `<div style="height:10px"></div><button class="btn sec" data-a="ctExcel">Exportar a Excel</button>
     <div style="height:10px"></div><button class="btn sec" data-a="ctJson">Descargar copia completa</button>

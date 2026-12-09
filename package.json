@@ -1,7 +1,7 @@
 {
   "name": "finanzas",
   "private": true,
-  "version": "19.0.0",
+  "version": "20.0.0",
   "description": "Finanzas personales: app web instalable (PWA) + servidor en Cloudflare Workers con base de datos D1",
   "scripts": {
     "test": "node --test backend/test/api.test.mjs backend/test/export.test.mjs backend/test/reset.test.mjs",
