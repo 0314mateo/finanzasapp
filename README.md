@@ -18,3 +18,7 @@ cuentas y saldos, metas de ahorro, Ocio con sobrante que pasa al mes siguiente, 
 - **Probar en tu computador:** `npm install`, `npm run migrar:local`, `npm run dev` y abre http://127.0.0.1:8787 (crea un archivo `.dev.vars` con `PEPPER=cualquier-texto-largo`).
 - **Pruebas:** `npm test`.
 - **Actualizar:** edita los archivos, súbelos a la rama `main` y GitHub publica la versión nueva sola.
+
+**Varios años**
+
+Cada año es un «libro» aparte de la persona (tabla `libros`). En la app, el año se cambia desde el menú (el botón con el año). Para crear el siguiente, usa **Crear 2027**: copia las listas, los gastos fijos (como pendientes), los presupuestos y los ingresos esperados; las cuentas arrancan con el saldo con el que cerró el año anterior y las metas siguen acumulando lo ahorrado. No copia movimientos. Excel exporta el año que estás viendo; la copia completa (JSON) incluye todos los años.

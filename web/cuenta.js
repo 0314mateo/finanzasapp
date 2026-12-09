@@ -97,8 +97,8 @@ function sheetSettings() {
     <label>Apariencia</label>
     <select class="field" id="tema">${[['auto', 'Automática (según tu dispositivo)'], ['oscuro', 'Oscura'], ['claro', 'Clara']].map(([v, t]) => `<option value="${v}" ${(store.get('tema', 'auto')) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     ${dentro && S.config ? `<div style="height:10px"></div><button class="btn sec" data-a="wzStart">Asistente de configuración</button>` : ''}
-    ${dentro ? `<div style="height:10px"></div><button class="btn sec" data-a="ctExcel">Exportar a Excel</button>
-    <div style="height:10px"></div><button class="btn sec" data-a="ctJson">Descargar copia completa</button>
+    ${dentro ? `<div style="height:10px"></div><button class="btn sec" data-a="ctExcel">Exportar a Excel (${S.config?.year || ''})</button>
+    <div style="height:10px"></div><button class="btn sec" data-a="ctJson">Descargar copia completa (todos los años)</button>
     <div style="height:10px"></div><button class="btn sec" data-a="ctRestaurar">Restaurar desde una copia</button>
     <div style="height:10px"></div><button class="btn sec" data-a="ctImportar">Importar desde mi hoja de Google</button>
     <div style="height:10px"></div><button class="btn sec" data-a="ctClave">Cambiar contraseña</button>
@@ -124,7 +124,10 @@ async function ctExcel() {
 }
 async function ctJson() {
   try {
-    const datos = await ctDatos();
+    if (S.cfg?.demo) await ctDatos();
+    const anios = (await api('years')).anios, libros = [];
+    for (const y of anios) libros.push((await api('export', { year: y }, 60000)).data);
+    const datos = libros.length === 1 ? libros[0] : { version: 2, anios: libros };
     Xlsx.descargar(`finanzas-copia-${todayIso()}.json`, new TextEncoder().encode(JSON.stringify(datos)), 'application/json');
     toast('Copia descargada ✓');
   } catch (e) { toast(e.message, true); }
@@ -135,6 +138,7 @@ async function ctReemplazar(datos, etiqueta) {
   openSheet(`<h2>${esc(etiqueta)}</h2><p class="muted">Guardando en tu cuenta…</p><div class="sk"></div><div class="sk"></div>`);
   const r = await api('import', { data: datos }, 120000, { 'X-Importar': '1' });
   S.wz = null; store.del('wz'); S.months = {}; S.year = null; S.cuentas = null; S.mes = null;
+  S.anio = Number(r.year || datos.year); store.set('anio', S.anio);
   closeSheet(); await loadAll(true);
   toast(`Listo ✓ ${r.movimientos} movimientos, ${r.fijos} gastos fijos`);
 }
@@ -145,9 +149,12 @@ function ctRestaurar() {
     const f = inp.files && inp.files[0]; if (!f) return;
     try {
       const datos = JSON.parse(await f.text());
-      if (!datos || datos.version !== 1 || !Array.isArray(datos.meses)) throw new Error('Ese archivo no es una copia de Finanzas.');
-      if (!confirm('Esto reemplaza TODOS los datos de tu cuenta por los de la copia. ¿Continuar?')) return;
-      await ctReemplazar(datos, 'Restaurando');
+      const libros = datos && datos.version === 2 && Array.isArray(datos.anios) ? datos.anios : [datos];
+      if (!libros.length || libros.some(l => !l || l.version !== 1 || !Array.isArray(l.meses))) throw new Error('Ese archivo no es una copia de Finanzas.');
+      const anios = libros.map(l => l.year).join(', ');
+      if (!confirm(`Esto reemplaza los datos de ${libros.length > 1 ? 'los años' : 'el año'} ${anios} de tu cuenta por los de la copia. Los demás años no se tocan. ¿Continuar?`)) return;
+      for (let i = 0; i < libros.length - 1; i++) await api('import', { data: libros[i] }, 120000, { 'X-Importar': '1' });
+      await ctReemplazar(libros[libros.length - 1], 'Restaurando');
     } catch (e) { toast(e.message, true); }
   };
   inp.click();
@@ -235,7 +242,7 @@ async function ctLeer() {
       <div class="item row between"><span>Cuentas · categorías · metas</span><b class="num">${datos.cuentas.filter(x => x.n).length} · ${datos.cats.filter(x => x.n).length} · ${datos.metas.filter(x => x.n).length}</b></div>
       <div class="item row between"><span>Año · mes de inicio</span><b>${datos.year} · ${esc(datos.inicio)}</b></div>
       ${sinCuentaAporte ? `<div class="card small" style="padding:10px 14px;margin-top:10px"><b class="neg">Aviso:</b> tu script es de una versión anterior y no informa de qué cuenta salió cada aporte a metas. Se importará sin ese dato (los saldos por cuenta pueden diferir). Para que sea exacto, pega el <b>Code.gs</b> nuevo en tu Apps Script, publica una <b>Nueva versión</b> y vuelve a intentarlo.</div>` : ''}
-      <p class="muted small">Esto <b>reemplaza</b> lo que haya hoy en tu cuenta nueva. Tu hoja de Google queda intacta.</p>
+      <p class="muted small">Esto <b>reemplaza</b> lo que haya hoy en el <b>${datos.year}</b> de tu cuenta (los otros años no se tocan). Tu hoja de Google queda intacta.</p>
       <button class="btn" data-a="ctImportarYa">Importar</button>
       <div style="height:10px"></div><button class="btn sec" data-a="closeSheet">Cancelar</button>`);
   } catch (e) {

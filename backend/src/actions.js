@@ -1,5 +1,5 @@
 // Acciones de la API. Mismo contrato que tenía Code.gs (Apps Script), pero sobre una base de datos real.
-import { MESES, MAXN, num, txt, leerMes, leerAnio, leerConfig, leerCuentas } from './calc.js';
+import { MESES, MAXN, num, txt, hoy, leerMes, leerAnio, leerConfig, leerCuentas } from './calc.js';
 import { Fallo, fallo, cargarAjustes, cargarListas, cargarTodo } from './db.js';
 
 const MAX_FIJOS = 20, MAX_INGRESOS = 10, MAX_MOVS = 400;
@@ -69,8 +69,8 @@ function validarMovimiento(req, D, opc) {
 
 // sumar (delta > 0) o descontar (delta < 0) a lo aportado a una meta en un mes
 const sqlAporte = (db, uid, mes, pos, delta) => db.prepare(
-  "INSERT INTO meta_plan (user_id, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, '') " +
-  'ON CONFLICT (user_id, mes, pos) DO UPDATE SET real = real + excluded.real').bind(uid, mes, pos, delta);
+  "INSERT INTO meta_plan (libro, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, '') " +
+  'ON CONFLICT (libro, mes, pos) DO UPDATE SET real = real + excluded.real').bind(uid, mes, pos, delta);
 
 async function agregarMovimiento(db, uid, req, D, opc) {
   const m = validarMovimiento(req, D, opc);
@@ -83,12 +83,12 @@ async function agregarMovimiento(db, uid, req, D, opc) {
     if (m.tipo !== 'Gasto') fallo('Solo un gasto se puede pagar con ahorro');
     if (!D.metas[slot] || !D.metas[slot].n) fallo('Esa meta ya no existe');
   }
-  const dup = await db.prepare('SELECT id, mes FROM movs WHERE user_id = ? AND cid = ?').bind(uid, id).first();
+  const dup = await db.prepare('SELECT id, mes FROM movs WHERE libro = ? AND cid = ?').bind(uid, id).first();
   if (dup) return { ok: true, duplicado: true, mes: MESES[dup.mes - 1], row: dup.id };
-  const n = await db.prepare('SELECT COUNT(*) AS n FROM movs WHERE user_id = ? AND mes = ?').bind(uid, m.p.mes).first();
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM movs WHERE libro = ? AND mes = ?').bind(uid, m.p.mes).first();
   if (n.n >= MAX_MOVS) fallo('En ' + MESES[m.p.mes - 1] + ' ya hay ' + MAX_MOVS + ' movimientos, que es el máximo');
   const stmts = [db.prepare(
-    'INSERT INTO movs (user_id, cid, mes, concepto, valor, cat, fecha, cuenta, tipo, destino, ahorro) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    'INSERT INTO movs (libro, cid, mes, concepto, valor, cat, fecha, cuenta, tipo, destino, ahorro) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(uid, id, m.p.mes, m.concepto, m.valor, m.cat, m.p.iso, m.cuenta, m.tipo, m.destino, slot)];
   if (slot !== null) stmts.push(sqlAporte(db, uid, m.p.mes, slot, -m.valor));
   const r = await db.batch(stmts);
@@ -97,7 +97,7 @@ async function agregarMovimiento(db, uid, req, D, opc) {
 
 async function filaMov(db, uid, req) {
   const row = Number(req.row);
-  const r = await db.prepare('SELECT * FROM movs WHERE user_id = ? AND id = ?').bind(uid, row).first();
+  const r = await db.prepare('SELECT * FROM movs WHERE libro = ? AND id = ?').bind(uid, row).first();
   if (!r || (req.mes && r.mes !== mesNum(req.mes))) fallo('Fila fuera del registro');
   const e = req.esperado;
   if (e && (txt(r.concepto) !== txt(e.c) || Math.abs(num(r.valor) - Number(e.v)) > 0.5)) {
@@ -112,7 +112,7 @@ async function editarMovimiento(db, uid, req, D) {
   const slot = ant.ahorro === null || ant.ahorro === undefined ? null : ant.ahorro;
   if (slot !== null && m.tipo !== 'Gasto') fallo('Un gasto pagado con ahorro sigue siendo un gasto');
   const stmts = [db.prepare(
-    'UPDATE movs SET mes = ?, concepto = ?, valor = ?, cat = ?, fecha = ?, cuenta = ?, tipo = ?, destino = ? WHERE user_id = ? AND id = ?')
+    'UPDATE movs SET mes = ?, concepto = ?, valor = ?, cat = ?, fecha = ?, cuenta = ?, tipo = ?, destino = ? WHERE libro = ? AND id = ?')
     .bind(m.p.mes, m.concepto, m.valor, m.cat, m.p.iso, m.cuenta, m.tipo, m.destino, uid, ant.id)];
   if (slot !== null) {
     if (m.p.mes === ant.mes) { if (ant.valor !== m.valor) stmts.push(sqlAporte(db, uid, ant.mes, slot, ant.valor - m.valor)); }
@@ -124,7 +124,7 @@ async function editarMovimiento(db, uid, req, D) {
 
 async function borrarMovimiento(db, uid, req) {
   const ant = await filaMov(db, uid, req);
-  const stmts = [db.prepare('DELETE FROM movs WHERE user_id = ? AND id = ?').bind(uid, ant.id)];
+  const stmts = [db.prepare('DELETE FROM movs WHERE libro = ? AND id = ?').bind(uid, ant.id)];
   if (ant.ahorro !== null && ant.ahorro !== undefined) stmts.push(sqlAporte(db, uid, ant.mes, ant.ahorro, ant.valor));
   await db.batch(stmts);
   return { ok: true };
@@ -132,7 +132,7 @@ async function borrarMovimiento(db, uid, req) {
 
 // ------------------------------------------------------------------ gastos fijos
 async function marcarFijo(db, uid, req, D) {
-  const f = await db.prepare('SELECT id, mes FROM fijos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  const f = await db.prepare('SELECT id, mes FROM fijos WHERE libro = ? AND id = ?').bind(uid, Number(req.row)).first();
   if (!f || f.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un gasto fijo');
   if (['Pagado', 'Pendiente'].indexOf(req.estado) < 0) fallo('Estado no válido');
   const real = req.real === null || req.real === undefined || req.real === '' ? null : Number(req.real);
@@ -142,9 +142,9 @@ async function marcarFijo(db, uid, req, D) {
     nuevoReal = real;
   }
   if (req.cuenta !== undefined) {
-    await db.prepare('UPDATE fijos SET estado = ?, real = ?, cuenta = ? WHERE user_id = ? AND id = ?').bind(req.estado, nuevoReal, cuentaValida(D, req.cuenta), uid, f.id).run();
+    await db.prepare('UPDATE fijos SET estado = ?, real = ?, cuenta = ? WHERE libro = ? AND id = ?').bind(req.estado, nuevoReal, cuentaValida(D, req.cuenta), uid, f.id).run();
   } else {
-    await db.prepare('UPDATE fijos SET estado = ?, real = ? WHERE user_id = ? AND id = ?').bind(req.estado, nuevoReal, uid, f.id).run();
+    await db.prepare('UPDATE fijos SET estado = ?, real = ? WHERE libro = ? AND id = ?').bind(req.estado, nuevoReal, uid, f.id).run();
   }
   return { ok: true };
 }
@@ -162,7 +162,7 @@ function validarFijo(req, D) {
 }
 
 async function fijosDe(db, uid) {
-  return (await db.prepare('SELECT id, mes, concepto, estado FROM fijos WHERE user_id = ?').bind(uid).all()).results;
+  return (await db.prepare('SELECT id, mes, concepto, estado FROM fijos WHERE libro = ?').bind(uid).all()).results;
 }
 
 async function agregarFijo(db, uid, req, D) {
@@ -172,7 +172,7 @@ async function agregarFijo(db, uid, req, D) {
   mesesObjetivo(req.mes, req.alcance).forEach(k => {
     const delMes = todos.filter(x => x.mes === k);
     if (delMes.some(x => mismoNombre(x.concepto, f.concepto)) || delMes.length >= MAX_FIJOS) { saltados++; return; }
-    stmts.push(db.prepare("INSERT INTO fijos (user_id, mes, concepto, p, cat, dia, estado, real, cuenta) VALUES (?, ?, ?, ?, ?, ?, 'Pendiente', NULL, ?)")
+    stmts.push(db.prepare("INSERT INTO fijos (libro, mes, concepto, p, cat, dia, estado, real, cuenta) VALUES (?, ?, ?, ?, ?, ?, 'Pendiente', NULL, ?)")
       .bind(uid, k, f.concepto, f.p, f.cat, f.dia, f.cuenta));
     hechos++;
   });
@@ -183,14 +183,14 @@ async function agregarFijo(db, uid, req, D) {
 
 async function editarFijo(db, uid, req, D) {
   const f = validarFijo(req, D);
-  const origen = await db.prepare('SELECT * FROM fijos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  const origen = await db.prepare('SELECT * FROM fijos WHERE libro = ? AND id = ?').bind(uid, Number(req.row)).first();
   if (!origen || origen.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un gasto fijo');
   const todos = await fijosDe(db, uid);
   const stmts = [];
   mesesObjetivo(req.mes, req.alcance).forEach(k => {
     const fila = k === origen.mes ? origen : todos.find(x => x.mes === k && mismoNombre(x.concepto, origen.concepto));
     if (!fila) return;
-    stmts.push(db.prepare('UPDATE fijos SET concepto = ?, p = ?, cat = ?, dia = ?, cuenta = ? WHERE user_id = ? AND id = ?')
+    stmts.push(db.prepare('UPDATE fijos SET concepto = ?, p = ?, cat = ?, dia = ?, cuenta = ? WHERE libro = ? AND id = ?')
       .bind(f.concepto, f.p, f.cat, f.dia, f.cuenta, uid, fila.id));
   });
   if (stmts.length) await db.batch(stmts);
@@ -198,7 +198,7 @@ async function editarFijo(db, uid, req, D) {
 }
 
 async function borrarFijo(db, uid, req) {
-  const origen = await db.prepare('SELECT * FROM fijos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  const origen = await db.prepare('SELECT * FROM fijos WHERE libro = ? AND id = ?').bind(uid, Number(req.row)).first();
   if (!origen || origen.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un gasto fijo');
   const todos = await fijosDe(db, uid);
   const stmts = []; let pagados = 0;
@@ -206,7 +206,7 @@ async function borrarFijo(db, uid, req) {
     const fila = k === origen.mes ? origen : todos.find(x => x.mes === k && mismoNombre(x.concepto, origen.concepto));
     if (!fila) return;
     if (fila.estado === 'Pagado') { pagados++; return; }           // un pago registrado no se borra
-    stmts.push(db.prepare('DELETE FROM fijos WHERE user_id = ? AND id = ?').bind(uid, fila.id));
+    stmts.push(db.prepare('DELETE FROM fijos WHERE libro = ? AND id = ?').bind(uid, fila.id));
   });
   if (!stmts.length && pagados) fallo('Ese gasto ya está pagado: márcalo como pendiente antes de quitarlo');
   if (stmts.length) await db.batch(stmts);
@@ -215,7 +215,7 @@ async function borrarFijo(db, uid, req) {
 
 async function copiarFijos(db, uid, req) {
   const desde = mesNum(req.desde);
-  const todos = (await db.prepare('SELECT mes, concepto, p, cat, dia, cuenta FROM fijos WHERE user_id = ?').bind(uid).all()).results;
+  const todos = (await db.prepare('SELECT mes, concepto, p, cat, dia, cuenta FROM fijos WHERE libro = ?').bind(uid).all()).results;
   const fijos = todos.filter(f => f.mes === desde);
   if (!fijos.length) fallo('En ' + req.desde + ' no hay gastos fijos para copiar');
   const destinos = req.alcance === 'siguiente' ? (desde < 12 ? [desde + 1] : [])
@@ -223,7 +223,7 @@ async function copiarFijos(db, uid, req) {
   const stmts = []; const conDatos = []; let hechos = 0;
   destinos.forEach(k => {
     if (todos.some(f => f.mes === k)) { conDatos.push(MESES[k - 1]); return; }      // no se pisa lo que ya hay
-    fijos.forEach(f => stmts.push(db.prepare("INSERT INTO fijos (user_id, mes, concepto, p, cat, dia, estado, real, cuenta) VALUES (?, ?, ?, ?, ?, ?, 'Pendiente', NULL, ?)")
+    fijos.forEach(f => stmts.push(db.prepare("INSERT INTO fijos (libro, mes, concepto, p, cat, dia, estado, real, cuenta) VALUES (?, ?, ?, ?, ?, ?, 'Pendiente', NULL, ?)")
       .bind(uid, k, f.concepto, f.p, f.cat, f.dia, f.cuenta)));
     hechos++;
   });
@@ -233,12 +233,12 @@ async function copiarFijos(db, uid, req) {
 
 // ------------------------------------------------------------------ ingresos
 async function fijarIngreso(db, uid, req, D) {
-  const i = await db.prepare('SELECT id, mes FROM ingresos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  const i = await db.prepare('SELECT id, mes FROM ingresos WHERE libro = ? AND id = ?').bind(uid, Number(req.row)).first();
   if (!i || i.mes !== mesNum(req.mes)) fallo('Fila fuera de los ingresos');
   const real = Number(req.real);
   if (!isFinite(real) || real < 0) fallo('Valor no válido');
-  if (req.cuenta !== undefined) await db.prepare('UPDATE ingresos SET real = ?, cuenta = ? WHERE user_id = ? AND id = ?').bind(real, cuentaValida(D, req.cuenta), uid, i.id).run();
-  else await db.prepare('UPDATE ingresos SET real = ? WHERE user_id = ? AND id = ?').bind(real, uid, i.id).run();
+  if (req.cuenta !== undefined) await db.prepare('UPDATE ingresos SET real = ?, cuenta = ? WHERE libro = ? AND id = ?').bind(real, cuentaValida(D, req.cuenta), uid, i.id).run();
+  else await db.prepare('UPDATE ingresos SET real = ? WHERE libro = ? AND id = ?').bind(real, uid, i.id).run();
   return { ok: true };
 }
 
@@ -250,15 +250,15 @@ async function agregarIngreso(db, uid, req, D) {
   const pres = req.presupuesto === undefined || req.presupuesto === null ? 0 : Number(req.presupuesto);
   if (!isFinite(real) || real < 0) fallo('Valor no válido');
   if (!isFinite(pres) || pres < 0) fallo('Valor no válido');
-  const n = await db.prepare('SELECT COUNT(*) AS n FROM ingresos WHERE user_id = ? AND mes = ?').bind(uid, k).first();
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM ingresos WHERE libro = ? AND mes = ?').bind(uid, k).first();
   if (n.n >= MAX_INGRESOS) fallo('No hay filas libres en Ingresos de ' + req.mes);
   const cuenta = req.cuenta !== undefined ? cuentaValida(D, req.cuenta) : '';
-  const r = await db.prepare('INSERT INTO ingresos (user_id, mes, concepto, p, real, cuenta) VALUES (?, ?, ?, ?, ?, ?)').bind(uid, k, concepto, pres, real, cuenta).run();
+  const r = await db.prepare('INSERT INTO ingresos (libro, mes, concepto, p, real, cuenta) VALUES (?, ?, ?, ?, ?, ?)').bind(uid, k, concepto, pres, real, cuenta).run();
   return { ok: true, row: r.meta.last_row_id };
 }
 
 async function ingresosDe(db, uid) {
-  return (await db.prepare('SELECT id, mes, concepto, real FROM ingresos WHERE user_id = ?').bind(uid).all()).results;
+  return (await db.prepare('SELECT id, mes, concepto, real FROM ingresos WHERE libro = ?').bind(uid).all()).results;
 }
 
 async function planIngreso(db, uid, req, D) {
@@ -272,7 +272,7 @@ async function planIngreso(db, uid, req, D) {
   mesesObjetivo(req.mes || MESES[0], req.alcance || 'todos').forEach(k => {
     const delMes = todos.filter(x => x.mes === k);
     if (delMes.some(x => mismoNombre(x.concepto, concepto)) || delMes.length >= MAX_INGRESOS) return;
-    stmts.push(db.prepare('INSERT INTO ingresos (user_id, mes, concepto, p, real, cuenta) VALUES (?, ?, ?, ?, NULL, ?)').bind(uid, k, concepto, p, cuenta));
+    stmts.push(db.prepare('INSERT INTO ingresos (libro, mes, concepto, p, real, cuenta) VALUES (?, ?, ?, ?, NULL, ?)').bind(uid, k, concepto, p, cuenta));
   });
   if (stmts.length) await db.batch(stmts);
   return { ok: true, meses: stmts.length };
@@ -284,22 +284,22 @@ async function editarIngresoPlan(db, uid, req, D) {
   const p = Number(req.presupuesto);
   if (!isFinite(p) || p < 0 || p > 1e12) fallo('Valor no válido');
   const cuenta = req.cuenta === undefined ? undefined : cuentaValida(D, req.cuenta);
-  const origen = await db.prepare('SELECT * FROM ingresos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  const origen = await db.prepare('SELECT * FROM ingresos WHERE libro = ? AND id = ?').bind(uid, Number(req.row)).first();
   if (!origen || origen.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un ingreso');
   const todos = await ingresosDe(db, uid);
   const stmts = [];
   mesesObjetivo(req.mes, req.alcance).forEach(k => {
     const fila = k === origen.mes ? origen : todos.find(x => x.mes === k && mismoNombre(x.concepto, origen.concepto));
     if (!fila) return;
-    if (cuenta !== undefined) stmts.push(db.prepare('UPDATE ingresos SET concepto = ?, p = ?, cuenta = ? WHERE user_id = ? AND id = ?').bind(concepto, p, cuenta, uid, fila.id));
-    else stmts.push(db.prepare('UPDATE ingresos SET concepto = ?, p = ? WHERE user_id = ? AND id = ?').bind(concepto, p, uid, fila.id));
+    if (cuenta !== undefined) stmts.push(db.prepare('UPDATE ingresos SET concepto = ?, p = ?, cuenta = ? WHERE libro = ? AND id = ?').bind(concepto, p, cuenta, uid, fila.id));
+    else stmts.push(db.prepare('UPDATE ingresos SET concepto = ?, p = ? WHERE libro = ? AND id = ?').bind(concepto, p, uid, fila.id));
   });
   if (stmts.length) await db.batch(stmts);
   return { ok: true, meses: stmts.length };
 }
 
 async function borrarIngresoPlan(db, uid, req) {
-  const origen = await db.prepare('SELECT * FROM ingresos WHERE user_id = ? AND id = ?').bind(uid, Number(req.row)).first();
+  const origen = await db.prepare('SELECT * FROM ingresos WHERE libro = ? AND id = ?').bind(uid, Number(req.row)).first();
   if (!origen || origen.mes !== mesNum(req.mes)) fallo('Esa fila no tiene un ingreso');
   const todos = await ingresosDe(db, uid);
   const stmts = []; let recibidos = 0;
@@ -307,7 +307,7 @@ async function borrarIngresoPlan(db, uid, req) {
     const fila = k === origen.mes ? origen : todos.find(x => x.mes === k && mismoNombre(x.concepto, origen.concepto));
     if (!fila) return;
     if (num(fila.real) > 0) { recibidos++; return; }                 // un ingreso ya recibido no se borra
-    stmts.push(db.prepare('DELETE FROM ingresos WHERE user_id = ? AND id = ?').bind(uid, fila.id));
+    stmts.push(db.prepare('DELETE FROM ingresos WHERE libro = ? AND id = ?').bind(uid, fila.id));
   });
   if (!stmts.length && recibidos) fallo('Ese ingreso ya tiene un valor recibido: pon el valor en 0 antes de quitarlo');
   if (stmts.length) await db.batch(stmts);
@@ -346,7 +346,7 @@ async function aportarAhorro(db, uid, req, D) {
   }
   const cuentaOrigen = req.cuenta !== undefined && txt(req.cuenta) !== '' ? cuentaValida(D, req.cuenta) : null;
   if (cuentaOrigen !== null) {
-    await db.prepare('INSERT INTO meta_plan (user_id, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT (user_id, mes, pos) DO UPDATE SET real = real + excluded.real, cuenta = excluded.cuenta')
+    await db.prepare('INSERT INTO meta_plan (libro, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT (libro, mes, pos) DO UPDATE SET real = real + excluded.real, cuenta = excluded.cuenta')
       .bind(uid, k, pos, monto, cuentaOrigen).run();
   } else {
     await sqlAporte(db, uid, k, pos, monto).run();
@@ -362,7 +362,7 @@ async function corregirAhorro(db, uid, req, D) {
   if (!D.metas[pos] || !D.metas[pos].n) fallo('Esa fila no tiene una meta');
   const real = Number(req.real);
   if (!isFinite(real) || real < 0 || real > 1e12) fallo('Valor no válido');
-  await db.prepare("INSERT INTO meta_plan (user_id, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, '') ON CONFLICT (user_id, mes, pos) DO UPDATE SET real = excluded.real, cuenta = CASE WHEN excluded.real = 0 THEN '' ELSE cuenta END")
+  await db.prepare("INSERT INTO meta_plan (libro, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, '') ON CONFLICT (libro, mes, pos) DO UPDATE SET real = excluded.real, cuenta = CASE WHEN excluded.real = 0 THEN '' ELSE cuenta END")
     .bind(uid, k, pos, real).run();
   return { ok: true };
 }
@@ -375,11 +375,11 @@ async function planPresupuesto(db, uid, req, D) {
   if (req.tipo === 'categoria') {
     const pos = D.cats.findIndex(c => c.n && c.n === txt(req.nombre));
     if (pos < 0) fallo('Categoría no válida: ' + txt(req.nombre));
-    stmts = meses.map(k => db.prepare('INSERT INTO cat_plan (user_id, mes, pos, valor) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, mes, pos) DO UPDATE SET valor = excluded.valor').bind(uid, k, pos, valor));
+    stmts = meses.map(k => db.prepare('INSERT INTO cat_plan (libro, mes, pos, valor) VALUES (?, ?, ?, ?) ON CONFLICT (libro, mes, pos) DO UPDATE SET valor = excluded.valor').bind(uid, k, pos, valor));
   } else if (req.tipo === 'meta') {
     const pos = D.metas.findIndex(c => c.n && c.n === txt(req.nombre));
     if (pos < 0) fallo('Meta no válida: ' + txt(req.nombre));
-    stmts = meses.map(k => db.prepare("INSERT INTO meta_plan (user_id, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT (user_id, mes, pos) DO UPDATE SET plan = excluded.plan").bind(uid, k, pos, valor));
+    stmts = meses.map(k => db.prepare("INSERT INTO meta_plan (libro, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT (libro, mes, pos) DO UPDATE SET plan = excluded.plan").bind(uid, k, pos, valor));
   } else fallo('Tipo no válido');
   await db.batch(stmts);
   return { ok: true, meses: meses.length };
@@ -391,8 +391,8 @@ async function presupuestoOcio(db, uid, req) {
   if (!auto && (!isFinite(monto) || monto < 0 || monto > 1e12)) fallo('Valor no válido');
   const meses = mesesObjetivo(req.mes || MESES[0], req.alcance || 'este');
   await db.batch(meses.map(k => auto
-    ? db.prepare('DELETE FROM ocio_plan WHERE user_id = ? AND mes = ?').bind(uid, k)
-    : db.prepare('INSERT INTO ocio_plan (user_id, mes, monto) VALUES (?, ?, ?) ON CONFLICT (user_id, mes) DO UPDATE SET monto = excluded.monto').bind(uid, k, monto)));
+    ? db.prepare('DELETE FROM ocio_plan WHERE libro = ? AND mes = ?').bind(uid, k)
+    : db.prepare('INSERT INTO ocio_plan (libro, mes, monto) VALUES (?, ?, ?) ON CONFLICT (libro, mes) DO UPDATE SET monto = excluded.monto').bind(uid, k, monto)));
   return { ok: true, meses: meses.length };
 }
 
@@ -408,7 +408,7 @@ async function agregarMeta(db, uid, req, D) {
   if (nombreMetaIgual(D, nombre) >= 0) fallo('Ya existe una meta con ese nombre');
   const libre = D.metas.findIndex(m => !m.n);
   if (libre < 0) fallo('Ya tienes 8 metas, que es el máximo. Quita una desde el asistente de configuración.');
-  await db.prepare('INSERT INTO metas (user_id, pos, name, obj) VALUES (?, ?, ?, ?)').bind(uid, libre, nombre, obj).run();
+  await db.prepare('INSERT INTO metas (libro, pos, name, obj) VALUES (?, ?, ?, ?)').bind(uid, libre, nombre, obj).run();
   D.metas[libre] = { n: nombre, obj };
   let meses = 0;
   if (mensual > 0) meses = (await planPresupuesto(db, uid, { tipo: 'meta', nombre, valor: mensual, mes: req.mes || MESES[0], alcance: req.alcance || 'siguientes' }, D)).meses;
@@ -430,10 +430,10 @@ async function editarMeta(db, uid, req, D) {
     meses = (await planPresupuesto(db, uid, { tipo: 'meta', nombre: D.metas[pos].n, valor: m, mes: req.mes || MESES[0], alcance: req.alcance || 'siguientes' }, D)).meses;
   }
   const viejo = D.metas[pos].n;
-  const stmts = [db.prepare('UPDATE metas SET name = ?, obj = ? WHERE user_id = ? AND pos = ?').bind(nuevo, obj, uid, pos)];
+  const stmts = [db.prepare('UPDATE metas SET name = ?, obj = ? WHERE libro = ? AND pos = ?').bind(nuevo, obj, uid, pos)];
   if (viejo !== nuevo) {                      // los traslados registrados para esta meta llevan su nombre en el concepto
     const a = 'Ahorro: ' + viejo + ' (desde ';
-    stmts.push(db.prepare("UPDATE movs SET concepto = ? || substr(concepto, ?) WHERE user_id = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?")
+    stmts.push(db.prepare("UPDATE movs SET concepto = ? || substr(concepto, ?) WHERE libro = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?")
       .bind('Ahorro: ' + nuevo + ' (desde ', a.length + 1, uid, a.length, a));
   }
   await db.batch(stmts);
@@ -444,15 +444,15 @@ async function borrarMeta(db, uid, req, D) {
   const pos = nombreMetaIgual(D, req.nombre);
   if (pos < 0) fallo('No encuentro la meta «' + txt(req.nombre) + '»');
   const nombre = D.metas[pos].n;
-  const ap = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(real), 0) AS total FROM meta_plan WHERE user_id = ? AND pos = ? AND real <> 0').bind(uid, pos).first();
+  const ap = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(real), 0) AS total FROM meta_plan WHERE libro = ? AND pos = ? AND real <> 0').bind(uid, pos).first();
   if (ap.n && !req.forzar) return { ok: true, pendiente: true, aportes: ap.total, meses: ap.n };
   const prefijo = 'Ahorro: ' + nombre + ' (desde ';
-  const tr = await db.prepare("SELECT COUNT(*) AS n FROM movs WHERE user_id = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?").bind(uid, prefijo.length, prefijo).first();
+  const tr = await db.prepare("SELECT COUNT(*) AS n FROM movs WHERE libro = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?").bind(uid, prefijo.length, prefijo).first();
   await db.batch([
-    db.prepare("DELETE FROM movs WHERE user_id = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?").bind(uid, prefijo.length, prefijo),
-    db.prepare('UPDATE movs SET ahorro = NULL WHERE user_id = ? AND ahorro = ?').bind(uid, pos),     // esos gastos siguen siendo gastos normales
-    db.prepare('DELETE FROM meta_plan WHERE user_id = ? AND pos = ?').bind(uid, pos),
-    db.prepare('DELETE FROM metas WHERE user_id = ? AND pos = ?').bind(uid, pos)
+    db.prepare("DELETE FROM movs WHERE libro = ? AND tipo = 'Transferencia' AND cuenta = '' AND substr(concepto, 1, ?) = ?").bind(uid, prefijo.length, prefijo),
+    db.prepare('UPDATE movs SET ahorro = NULL WHERE libro = ? AND ahorro = ?').bind(uid, pos),     // esos gastos siguen siendo gastos normales
+    db.prepare('DELETE FROM meta_plan WHERE libro = ? AND pos = ?').bind(uid, pos),
+    db.prepare('DELETE FROM metas WHERE libro = ? AND pos = ?').bind(uid, pos)
   ]);
   return { ok: true, meses: ap.n, traslados: tr.n };
 }
@@ -463,7 +463,7 @@ async function saldoInicial(db, uid, req, D) {
   if (pos < 0) fallo('Cuenta no válida');
   const valor = Number(req.valor);
   if (!isFinite(valor) || Math.abs(valor) > 1e12) fallo('Valor no válido');
-  await db.prepare('UPDATE cuentas SET ini = ? WHERE user_id = ? AND pos = ?').bind(valor, uid, pos).run();
+  await db.prepare('UPDATE cuentas SET ini = ? WHERE libro = ? AND pos = ?').bind(valor, uid, pos).run();
   return { ok: true };
 }
 
@@ -497,9 +497,9 @@ async function guardarListas(db, uid, req, D) {
   if (!cats.some(c => c.n)) fallo('Debe haber al menos una categoría');
   // lo que ya se usa en algún movimiento no se puede quitar ni renombrar
   const uso = {
-    cats: new Set((await db.prepare("SELECT cat AS n FROM movs WHERE user_id = ? UNION SELECT cat FROM fijos WHERE user_id = ?").bind(uid, uid).all()).results.map(r => r.n)),
-    cuentas: new Set((await db.prepare("SELECT cuenta AS n FROM movs WHERE user_id = ? UNION SELECT destino FROM movs WHERE user_id = ? UNION SELECT cuenta FROM fijos WHERE user_id = ? UNION SELECT cuenta FROM ingresos WHERE user_id = ? UNION SELECT cuenta FROM meta_plan WHERE user_id = ?").bind(uid, uid, uid, uid, uid).all()).results.map(r => r.n)),
-    metas: new Set((await db.prepare('SELECT DISTINCT pos FROM meta_plan WHERE user_id = ? AND (plan <> 0 OR real <> 0)').bind(uid).all()).results.map(r => r.pos))
+    cats: new Set((await db.prepare("SELECT cat AS n FROM movs WHERE libro = ? UNION SELECT cat FROM fijos WHERE libro = ?").bind(uid, uid).all()).results.map(r => r.n)),
+    cuentas: new Set((await db.prepare("SELECT cuenta AS n FROM movs WHERE libro = ? UNION SELECT destino FROM movs WHERE libro = ? UNION SELECT cuenta FROM fijos WHERE libro = ? UNION SELECT cuenta FROM ingresos WHERE libro = ? UNION SELECT cuenta FROM meta_plan WHERE libro = ?").bind(uid, uid, uid, uid, uid).all()).results.map(r => r.n)),
+    metas: new Set((await db.prepare('SELECT DISTINCT pos FROM meta_plan WHERE libro = ? AND (plan <> 0 OR real <> 0)').bind(uid).all()).results.map(r => r.pos))
   };
   const bloqueados = [];
   cats.forEach((c, i) => { const antes = D.cats[i].n; if (antes && antes !== c.n && uso.cats.has(antes)) bloqueados.push('la categoría «' + antes + '»'); });
@@ -508,28 +508,111 @@ async function guardarListas(db, uid, req, D) {
   if (bloqueados.length) fallo('Ya tiene movimientos y no se puede quitar ni renombrar: ' + bloqueados.join(', ') + '.');
   const j = (arr, f) => JSON.stringify(arr.filter(x => x.n).map(f));
   await db.batch([
-    db.prepare('DELETE FROM cats WHERE user_id = ?').bind(uid),
-    db.prepare('DELETE FROM cuentas WHERE user_id = ?').bind(uid),
-    db.prepare('DELETE FROM metas WHERE user_id = ?').bind(uid),
-    db.prepare("INSERT INTO cats (user_id, pos, name, ocio) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(cats, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
-    db.prepare("INSERT INTO cuentas (user_id, pos, name, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(cuentas, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
-    db.prepare("INSERT INTO metas (user_id, pos, name, obj) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(metas, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
-    db.prepare('DELETE FROM cat_plan WHERE user_id = ? AND pos NOT IN (SELECT pos FROM cats WHERE user_id = ?)').bind(uid, uid),
-    db.prepare('DELETE FROM meta_plan WHERE user_id = ? AND pos NOT IN (SELECT pos FROM metas WHERE user_id = ?)').bind(uid, uid)
+    db.prepare('DELETE FROM cats WHERE libro = ?').bind(uid),
+    db.prepare('DELETE FROM cuentas WHERE libro = ?').bind(uid),
+    db.prepare('DELETE FROM metas WHERE libro = ?').bind(uid),
+    db.prepare("INSERT INTO cats (libro, pos, name, ocio) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(cats, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
+    db.prepare("INSERT INTO cuentas (libro, pos, name, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(cuentas, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
+    db.prepare("INSERT INTO metas (libro, pos, name, obj, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x'), json_extract(value, '$.i') FROM json_each(?)").bind(uid, j(metas, c => ({ pos: c.pos, n: c.n, x: c.extra, i: D.metas[c.pos] && D.metas[c.pos].n ? D.metas[c.pos].ini || 0 : 0 }))),
+    db.prepare('DELETE FROM cat_plan WHERE libro = ? AND pos NOT IN (SELECT pos FROM cats WHERE libro = ?)').bind(uid, uid),
+    db.prepare('DELETE FROM meta_plan WHERE libro = ? AND pos NOT IN (SELECT pos FROM metas WHERE libro = ?)').bind(uid, uid)
   ]);
   return { ok: true };
 }
 
 async function cambiarInicio(db, uid, req) {
   const k = mesNum(req.mes);
-  await db.prepare('UPDATE settings SET inicio = ? WHERE user_id = ?').bind(k, uid).run();
+  await db.prepare('UPDATE libros SET inicio = ? WHERE id = ?').bind(k, uid).run();
   return { ok: true, inicio: MESES[k - 1] };
 }
 
 async function marcarAsistente(db, uid, req) {
   if (['hecho', 'omitido', 'pendiente'].indexOf(req.estado) < 0) fallo('Estado no válido');
-  await db.prepare('UPDATE settings SET asistente = ? WHERE user_id = ?').bind(req.estado, uid).run();
+  await db.prepare('UPDATE libros SET asistente = ? WHERE id = ?').bind(req.estado, uid).run();
   return { ok: true };
+}
+
+// ------------------------------------------------------------------ años (cada año es un «libro» de la persona)
+const MAX_ANIOS = 15;
+const TABLAS_LIBRO = ['cats', 'cuentas', 'metas', 'cat_plan', 'meta_plan', 'ocio_plan', 'fijos', 'ingresos', 'movs'];
+
+export async function listarAnios(db, persona) {
+  const r = await db.prepare('SELECT id, year, tz FROM libros WHERE user_id = ? ORDER BY year').bind(persona).all();
+  return r.results;
+}
+// id del libro de un año; con crear=true lo crea vacío si no existe
+async function libroDeAnio(db, persona, year, crear) {
+  const libros = await listarAnios(db, persona);
+  const hay = libros.find(l => l.year === year);
+  if (hay) return hay.id;
+  if (!crear) fallo('Ese año no existe en tu cuenta');
+  if (libros.length >= MAX_ANIOS) fallo('Llegaste al máximo de ' + MAX_ANIOS + ' años');
+  const tz = libros.length ? libros[0].tz : 'America/Bogota';
+  const r = await db.prepare("INSERT INTO libros (user_id, year, inicio, asistente, tz) VALUES (?, ?, 1, 'pendiente', ?)").bind(persona, year, tz).run();
+  return r.meta.last_row_id;
+}
+// qué libro usar cuando la app no dice el año: el del año actual si existe, si no el más reciente
+async function libroPorDefecto(db, persona, ahora) {
+  const libros = await listarAnios(db, persona);
+  if (!libros.length) fallo('Cuenta sin configurar');
+  const y = hoy(libros[0].tz, ahora).y;
+  return (libros.find(l => l.year === y) || libros[libros.length - 1]).id;
+}
+async function resolverLibro(db, persona, year, ahora) {
+  if (year === undefined || year === null || year === '') return libroPorDefecto(db, persona, ahora);
+  const y = Number(year);
+  if (!(y >= 2000 && y <= 2100)) fallo('Año no válido');
+  return libroDeAnio(db, persona, y, false);
+}
+
+// Crea un año nuevo a partir de otro: listas, presupuestos, fijos e ingresos esperados; los saldos de las cuentas y lo ahorrado
+// en cada meta arrancan donde terminó el año anterior. No copia movimientos ni lo ya pagado.
+async function crearAnio(db, persona, req, ahora) {
+  const year = Number(req.year);
+  if (!(year >= 2000 && year <= 2100)) fallo('Año no válido');
+  const libros = await listarAnios(db, persona);
+  if (libros.some(l => l.year === year)) fallo('El ' + year + ' ya existe en tu cuenta');
+  if (libros.length >= MAX_ANIOS) fallo('Llegaste al máximo de ' + MAX_ANIOS + ' años');
+  const previos = libros.filter(l => l.year < year);
+  const desdeFila = req.desde ? libros.find(l => l.year === Number(req.desde)) : (previos[previos.length - 1] || libros[libros.length - 1]);
+  if (!desdeFila) fallo('No hay un año desde el cual copiar');
+  const O = desdeFila.id;
+  const Ds = await cargarTodo(db, O);
+  const saldos = new Map(leerCuentas(Ds).lista.map(c => [c.n, c.saldo]));
+  // lo ahorrado cuenta desde el mes de inicio, igual que el resumen anual
+  const ahorrado = pos => { let t = num(Ds.metas[pos].ini); for (let k = Ds.st.inicio || 1; k <= 12; k++) { const p = Ds.metaPlan.get(k + ':' + pos); if (p) t += p.real; } return t; };
+  const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
+  const N = await libroDeAnio(db, persona, year, true);
+  await db.prepare('UPDATE libros SET inicio = 1, asistente = ? WHERE id = ?').bind('hecho', N).run();
+  const J = JSON.stringify;
+  try {
+    await db.batch([
+      db.prepare('INSERT INTO cats (libro, pos, name, ocio) SELECT ?, pos, name, ocio FROM cats WHERE libro = ?').bind(N, O),
+      db.prepare("INSERT INTO cuentas (libro, pos, name, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.i') FROM json_each(?)")
+        .bind(N, J(Ds.cuentas.map((c, pos) => ({ pos, n: c.n, i: r2(num(saldos.get(c.n))) })).filter(c => c.n))),
+      db.prepare("INSERT INTO metas (libro, pos, name, obj, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), NULL, json_extract(value, '$.i') FROM json_each(?)")
+        .bind(N, J(Ds.metas.map((m, pos) => ({ pos, n: m.n, i: r2(m.n ? ahorrado(pos) : 0) })).filter(m => m.n))),
+      db.prepare('INSERT INTO cat_plan (libro, mes, pos, valor) SELECT ?, mes, pos, valor FROM cat_plan WHERE libro = ?').bind(N, O),
+      db.prepare("INSERT INTO meta_plan (libro, mes, pos, plan, real, cuenta) SELECT ?, mes, pos, plan, 0, cuenta FROM meta_plan WHERE libro = ? AND plan <> 0").bind(N, O),
+      db.prepare('INSERT INTO ocio_plan (libro, mes, monto) SELECT ?, mes, monto FROM ocio_plan WHERE libro = ?').bind(N, O),
+      db.prepare("INSERT INTO fijos (libro, mes, concepto, p, cat, dia, estado, real, cuenta) SELECT ?, mes, concepto, p, cat, dia, 'Pendiente', NULL, cuenta FROM fijos WHERE libro = ? ORDER BY id").bind(N, O),
+      db.prepare('INSERT INTO ingresos (libro, mes, concepto, p, real, cuenta) SELECT ?, mes, concepto, p, NULL, cuenta FROM ingresos WHERE libro = ? ORDER BY id').bind(N, O)
+    ]);
+  } catch (e) {
+    await db.prepare('DELETE FROM libros WHERE id = ?').bind(N).run();
+    throw e;
+  }
+  return { ok: true, year, desde: desdeFila.year, anios: (await listarAnios(db, persona)).map(l => l.year) };
+}
+
+async function borrarAnio(db, persona, req) {
+  const year = Number(req.year);
+  const libros = await listarAnios(db, persona);
+  if (libros.length <= 1) fallo('No puedes borrar tu único año');
+  const l = libros.find(x => x.year === year);
+  if (!l) fallo('Ese año no existe');
+  await db.batch([...TABLAS_LIBRO.map(t => db.prepare('DELETE FROM ' + t + ' WHERE libro = ?').bind(l.id)), db.prepare('DELETE FROM libros WHERE id = ?').bind(l.id)]);
+  return { ok: true, anios: libros.filter(x => x.id !== l.id).map(x => x.year) };
 }
 
 // ------------------------------------------------------------------ exportar / importar (mismo formato)
@@ -552,15 +635,16 @@ export function exportar(D) {
   return {
     version: 1, year: D.st.year, inicio: MESES[D.st.inicio - 1], asistente: D.st.asistente,
     cats: D.cats.map(c => ({ n: c.n, ocio: !!c.ocio })), cuentas: D.cuentas.map(c => ({ n: c.n, ini: c.ini || 0 })),
-    metas: D.metas.map(m => ({ n: m.n, obj: m.obj === undefined ? null : m.obj })), meses
+    metas: D.metas.map(m => ({ n: m.n, obj: m.obj === undefined ? null : m.obj, ini: m.ini || 0 })), meses
   };
 }
 
 // Reemplaza TODOS los datos de la persona por los del archivo (atómico: o entra todo o no entra nada)
-export async function importar(db, uid, data) {
+export async function importar(db, persona, data) {
   if (!data || typeof data !== 'object') fallo('Archivo de datos no válido');
   const year = Number(data.year);
   if (!(year >= 2000 && year <= 2100)) fallo('Año no válido');
+  const uid = await libroDeAnio(db, persona, year, true);
   const listas = (arr, largo, et) => {
     if (!Array.isArray(arr) || arr.length > largo) fallo('Lista de ' + et + ' no válida');
     return arr.map((x, pos) => ({ pos, n: limpiarTexto(x && x.n, 40), x })).filter(x => x.n);
@@ -593,13 +677,13 @@ export async function importar(db, uid, data) {
   const inicio = MESES.indexOf(txt(data.inicio)) + 1 || 1;
   const J = JSON.stringify;
   const ins = (tabla, cols, valores) => db.prepare(
-    'INSERT INTO ' + tabla + ' (user_id, ' + cols.map(c => c[0]).join(', ') + ") SELECT ?, " + cols.map(c => "json_extract(value, '$." + c[1] + "')").join(', ') + ' FROM json_each(?)').bind(uid, J(valores));
+    'INSERT INTO ' + tabla + ' (libro, ' + cols.map(c => c[0]).join(', ') + ") SELECT ?, " + cols.map(c => "json_extract(value, '$." + c[1] + "')").join(', ') + ' FROM json_each(?)').bind(uid, J(valores));
   await db.batch([
-    ...['cats', 'cuentas', 'metas', 'cat_plan', 'meta_plan', 'ocio_plan', 'fijos', 'ingresos', 'movs'].map(t => db.prepare('DELETE FROM ' + t + ' WHERE user_id = ?').bind(uid)),
-    db.prepare('UPDATE settings SET year = ?, inicio = ?, asistente = ? WHERE user_id = ?').bind(year, inicio, ['hecho', 'omitido', 'pendiente'].indexOf(data.asistente) >= 0 ? data.asistente : 'hecho', uid),
+    ...['cats', 'cuentas', 'metas', 'cat_plan', 'meta_plan', 'ocio_plan', 'fijos', 'ingresos', 'movs'].map(t => db.prepare('DELETE FROM ' + t + ' WHERE libro = ?').bind(uid)),
+    db.prepare('UPDATE libros SET inicio = ?, asistente = ? WHERE id = ?').bind(inicio, ['hecho', 'omitido', 'pendiente'].indexOf(data.asistente) >= 0 ? data.asistente : 'hecho', uid),
     ins('cats', [['pos', 'pos'], ['name', 'n'], ['ocio', 'o']], cats.map(c => ({ pos: c.pos, n: c.n, o: c.x.ocio ? 1 : 0 }))),
     ins('cuentas', [['pos', 'pos'], ['name', 'n'], ['ini', 'i']], cuentas.map(c => ({ pos: c.pos, n: c.n, i: num(Number(c.x.ini)) }))),
-    ins('metas', [['pos', 'pos'], ['name', 'n'], ['obj', 'o']], metas.map(c => ({ pos: c.pos, n: c.n, o: nf(c.x.obj) }))),
+    ins('metas', [['pos', 'pos'], ['name', 'n'], ['obj', 'o'], ['ini', 'i']], metas.map(c => ({ pos: c.pos, n: c.n, o: nf(c.x.obj), i: num(Number(c.x.ini)) }))),
     ins('cat_plan', [['mes', 'mes'], ['pos', 'pos'], ['valor', 'valor']], catPlan),
     ins('meta_plan', [['mes', 'mes'], ['pos', 'pos'], ['plan', 'plan'], ['real', 'real'], ['cuenta', 'cuenta']], metaPlan),
     ins('ocio_plan', [['mes', 'mes'], ['monto', 'monto']], ocio),
@@ -607,28 +691,35 @@ export async function importar(db, uid, data) {
     ins('ingresos', [['mes', 'mes'], ['concepto', 'c'], ['p', 'p'], ['real', 'real'], ['cuenta', 'cuenta']], ingresos),
     ins('movs', [['cid', 'cid'], ['mes', 'mes'], ['concepto', 'c'], ['valor', 'v'], ['cat', 'cat'], ['fecha', 'f'], ['cuenta', 'cuenta'], ['tipo', 'tipo'], ['destino', 'destino'], ['ahorro', 'ahorro']], movs)
   ]);
-  return { ok: true, movimientos: movs.length, fijos: fijos.length, ingresos: ingresos.length };
+  return { ok: true, year, movimientos: movs.length, fijos: fijos.length, ingresos: ingresos.length };
 }
 
 // ------------------------------------------------------------------ despachador
 const ESCRIBEN_CON_LISTAS = new Set(['add', 'update', 'setFixed', 'setIncome', 'addIncome', 'addSaving', 'setOpening', 'addFixed', 'editFixed',
   'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists']);
 
-export async function despachar(env, uid, req, ahora) {
+export async function despachar(env, persona, req, ahora) {
   const db = env.DB;
   const a = req.action;
+  // acciones de la persona (no de un año concreto)
+  if (a === 'ping') return { ok: true };
+  if (a === 'years') return { ok: true, anios: (await listarAnios(db, persona)).map(l => l.year) };
+  if (a === 'newYear') return crearAnio(db, persona, req, ahora);
+  if (a === 'delYear') return borrarAnio(db, persona, req);
+  if (a === 'import') return importar(db, persona, req.data);
+  // lo demás trabaja sobre un año (libro): el que pide la app, o el actual por defecto
+  const uid = await resolverLibro(db, persona, req.year, ahora);
   switch (a) {
-    case 'ping': return { ok: true };
     case 'bootstrap': {
       const D = await cargarTodo(db, uid);
       const mes = req.mes ? mesNum(req.mes) : mesNum(leerConfig(D, ahora).mesActual);
-      return { ok: true, config: leerConfig(D, ahora), month: leerMes(D, mes) };
+      const config = leerConfig(D, ahora); config.anios = (await listarAnios(db, persona)).map(l => l.year);
+      return { ok: true, config, month: leerMes(D, mes) };
     }
     case 'month': { const D = await cargarTodo(db, uid); return { ok: true, month: leerMes(D, mesNum(req.mes)) }; }
     case 'year': { const D = await cargarTodo(db, uid); return { ok: true, year: leerAnio(D, ahora) }; }
     case 'accounts': { const D = await cargarTodo(db, uid); return { ok: true, cuentas: leerCuentas(D) }; }
     case 'export': { const D = await cargarTodo(db, uid); return { ok: true, data: exportar(D) }; }
-    case 'import': return importar(db, uid, req.data);
     case 'delete': return borrarMovimiento(db, uid, req);
     case 'delFixed': return borrarFijo(db, uid, req);
     case 'delIncome': return borrarIngresoPlan(db, uid, req);

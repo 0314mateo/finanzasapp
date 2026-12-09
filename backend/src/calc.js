@@ -242,14 +242,15 @@ export function leerAnio(D, ahora) {
   const metas = [];
   D.metas.forEach((m, pos) => {
     if (!m.n) return;
-    let sumPlanDesdeInicio = 0, acumReal = 0, planFuturo = 0;
+    const previo = num(m.ini);                       // lo que ya llevaba ahorrado al empezar el año (viene del año anterior)
+    let sumPlanDesdeInicio = 0, acumReal = previo, planFuturo = 0;
     for (let k = 1; k <= 12; k++) {
       const pl = plan(D, 'metaPlan', k, pos) || { plan: 0, real: 0 };
       if (k >= inicioN) sumPlanDesdeInicio += pl.plan;
       if (k >= inicioN && k <= corteN) acumReal += pl.real;
       if (k > corteN) planFuturo += pl.plan;
     }
-    const obj = m.obj === null || m.obj === undefined ? sumPlanDesdeInicio : m.obj;
+    const obj = m.obj === null || m.obj === undefined ? previo + sumPlanDesdeInicio : m.obj;
     const saldo = obj - acumReal;
     metas.push({ n: m.n, obj, acum: acumReal, saldo, pct: div(acumReal, obj), req: corteN >= 12 ? 0 : Math.max(0, saldo) / (12 - corteN), proy: acumReal + planFuturo });
   });

@@ -83,11 +83,11 @@ export async function registrar(env, body, ip) {
   const r = await db.prepare('INSERT INTO users (email, ak_hash, created_at) VALUES (?, ?, ?)').bind(email, await hmac(H, ak), ahora).run();
   const uid = r.meta.last_row_id;
   const tz = 'America/Bogota';
+  const lb = (await db.prepare("INSERT INTO libros (user_id, year, inicio, asistente, tz) VALUES (?, ?, 1, 'pendiente', ?)").bind(uid, hoy(tz).y, tz).run()).meta.last_row_id;
   await db.batch([
-    db.prepare("INSERT INTO settings (user_id, year, inicio, asistente, tz) VALUES (?, ?, 1, 'pendiente', ?)").bind(uid, hoy(tz).y, tz),
-    ...INICIO.cats.map((c, i) => db.prepare('INSERT INTO cats (user_id, pos, name, ocio) VALUES (?, ?, ?, ?)').bind(uid, i, c[0], c[1])),
-    ...INICIO.cuentas.map((c, i) => db.prepare('INSERT INTO cuentas (user_id, pos, name, ini) VALUES (?, ?, ?, 0)').bind(uid, i, c)),
-    ...INICIO.metas.map((c, i) => db.prepare('INSERT INTO metas (user_id, pos, name, obj) VALUES (?, ?, ?, NULL)').bind(uid, i, c))
+    ...INICIO.cats.map((c, i) => db.prepare('INSERT INTO cats (libro, pos, name, ocio) VALUES (?, ?, ?, ?)').bind(lb, i, c[0], c[1])),
+    ...INICIO.cuentas.map((c, i) => db.prepare('INSERT INTO cuentas (libro, pos, name, ini) VALUES (?, ?, ?, 0)').bind(lb, i, c)),
+    ...INICIO.metas.map((c, i) => db.prepare('INSERT INTO metas (libro, pos, name, obj) VALUES (?, ?, ?, NULL)').bind(lb, i, c))
   ]);
   return { ok: true, token: await crearSesion(db, uid), email };
 }

@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '20';
+const APP_VERSION = '21';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -26,6 +26,7 @@ const ICONS = {
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   tick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1.2"/></svg>',
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
@@ -51,6 +52,7 @@ const store = {
 
 const S = {
   navMini: store.get('navmini', false),
+  anio: store.get('anio', null),           // año que se está viendo (cada año es un libro aparte)
   hist: { q: '', cat: '', col: 'f', dir: -1 },
   cfg: store.get('cfg', null),            // {token, email} | {demo}
   config: null,                           // listas y año
@@ -66,6 +68,7 @@ const S = {
 // versión anterior (Google Sheets): se recuerda la conexión solo para poder importar los datos, y se pide crear cuenta
 if (S.cfg && !S.cfg.demo && !S.cfg.token) { if (S.cfg.url) store.set('viejo', { url: S.cfg.url, key: S.cfg.key }); S.cfg = null; store.del('cfg'); }
 const cache = store.get('cache', null);
+if (cache && S.anio && cache.config && cache.config.year !== S.anio) S.anio = cache.config.year;
 if (cache) { S.config = cache.config; S.months = cache.months || {}; S.year = cache.year; S.stamp = cache.stamp; }
 
 function persist() {
@@ -81,6 +84,7 @@ const errorTexto = e => ({
 
 class ApiError extends Error { constructor(m, network) { super(m); this.network = !!network; } }
 
+const SIN_ANIO = new Set(['years', 'newYear', 'delYear', 'import', 'ping']);
 async function api(action, data = {}, ms = 30000, extra = {}) {
   if (S.cfg?.demo) return demoApi(action, data);
   if (!S.cfg?.token) throw new ApiError('Inicia sesión para continuar.', false);
@@ -91,7 +95,7 @@ async function api(action, data = {}, ms = 30000, extra = {}) {
     r = await fetch('/api', {
       method: 'POST', signal: ctl.signal,
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.cfg.token, ...extra },
-      body: JSON.stringify({ action, ...data }),
+      body: JSON.stringify(data.year === undefined && S.anio && !SIN_ANIO.has(action) ? { action, ...data, year: S.anio } : { action, ...data }),
     });
   } catch (e) {
     if (e.name === 'AbortError') throw new ApiError('El servidor tardó demasiado en responder. Inténtalo de nuevo.', true);
@@ -112,9 +116,12 @@ async function loadAll(force = false) {
   if (!S.cfg) return;
   S.loading = true; render();
   try {
-    const mes = S.mes || nowMes();
-    const r = await api('bootstrap', { mes });
+    const mes = S.mes || (S.config ? nowMes() : null);       // sin datos previos (año recién elegido) el servidor decide el mes
+    let r;
+    try { r = await api('bootstrap', mes ? { mes } : {}); }
+    catch (e) { if (S.anio && /no existe/.test(e.message)) { S.anio = null; store.del('anio'); S.months = {}; S.year = null; S.mes = null; r = await api('bootstrap', {}); } else throw e; }
     S.config = r.config; S.months[r.month.mes] = r.month; S.mes = S.mes || r.month.mes;
+    S.anio = r.config.year; store.set('anio', S.anio);
     S.stamp = Date.now(); S.offline = false;
     if (!S.entry.cuenta && S.config.cuentas.length) S.entry.cuenta = '';
     persist();
@@ -194,7 +201,7 @@ function renderTop() {
   $('#top').innerHTML = `
     <h1 class="ptitle">${TITULOS[S.view] || ''}<small>${m} ${yr}</small></h1>
     <button class="ibtn mes-top" data-a="prev" aria-label="Mes anterior" ${i <= 0 ? 'disabled style="opacity:.3"' : ''}>${ICONS.left}</button>
-    <div class="month mes-top"><b>${m}</b><small>${yr}</small></div>
+    <div class="month mes-top"><b>${m}</b><button class="anio-btn" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button></div>
     <button class="ibtn mes-top" data-a="next" aria-label="Mes siguiente" ${i >= 11 ? 'disabled style="opacity:.3"' : ''}>${ICONS.right}</button>
     ${pend ? `<button class="pill warn" data-a="goQueue">${ICONS.refresh.replace('<svg', '<svg width="13" height="13"')}${pend}</button>` : S.offline ? '<span class="pill bad">Sin conexión</span>' : S.cfg?.demo ? '<span class="pill">Demo</span>' : ''}
     <button class="ibtn" data-a="settings" aria-label="Ajustes">${ICONS.gear}</button>`;
@@ -203,7 +210,7 @@ function renderTop() {
 function mesNav() {
   const m = S.mes || nowMes(), yr = S.config?.year || new Date().getFullYear(), i = MESES.indexOf(m);
   return `<div class="nav-mes"><button class="ibtn" data-a="prev" aria-label="Mes anterior" ${i <= 0 ? 'disabled' : ''}>${ICONS.left}</button>
-    <div class="nm"><b class="full">${m}</b><b class="abbr">${m.slice(0, 3)}</b><small>${yr}</small></div>
+    <div class="nm"><b class="full">${m}</b><b class="abbr">${m.slice(0, 3)}</b><button class="anio-btn" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button></div>
     <button class="ibtn" data-a="next" aria-label="Mes siguiente" ${i >= 11 ? 'disabled' : ''}>${ICONS.right}</button></div>`;
 }
 function renderNav() {
@@ -338,7 +345,7 @@ function guardarMovimiento() {
   if (transf) cat = (S.config.categorias.find(c => c.n === 'Otros') || S.config.categorias[S.config.categorias.length - 1]).n;
   if (!cat) return;
   if (transf && hayCuentas() && (!e.cuenta || !e.destino || e.cuenta === e.destino)) return toast('Elige la cuenta de origen y la de destino (distintas)', true);
-  const op = { id: uid(), t: Date.now(), data: { id: null, concepto: (e.concepto || '').trim() || (transf ? (e.cuenta && e.destino ? `${e.cuenta} → ${e.destino}` : 'Transferencia') : cat), valor: v, categoria: cat, fecha: e.fecha, cuenta: e.cuenta || '', destino: transf ? (e.destino || '') : '', tipo: e.tipo, ahorro: (!transf && e.ahorro !== '' && e.ahorro !== undefined) ? Number(e.ahorro) : undefined } };
+  const op = { id: uid(), t: Date.now(), data: { year: Number(e.fecha.slice(0, 4)), id: null, concepto: (e.concepto || '').trim() || (transf ? (e.cuenta && e.destino ? `${e.cuenta} → ${e.destino}` : 'Transferencia') : cat), valor: v, categoria: cat, fecha: e.fecha, cuenta: e.cuenta || '', destino: transf ? (e.destino || '') : '', tipo: e.tipo, ahorro: (!transf && e.ahorro !== '' && e.ahorro !== undefined) ? Number(e.ahorro) : undefined } };
   op.data.id = op.id;
   S.queue.push(op); persist(); buzz();
   const mesIdx = Number(e.fecha.slice(5, 7)) - 1;
@@ -537,6 +544,43 @@ function histTabla(m) {
 }
 const refrescarTabla = () => { const t = $('#hist-tbl'); if (t) t.innerHTML = histTabla(S.months[S.mes]); };
 
+// ------------------------------------------------------------------ años
+const aniosDe = () => (S.config?.anios && S.config.anios.length ? S.config.anios : [S.config?.year || new Date().getFullYear()]);
+function sheetAnios(paso) {
+  const anios = aniosDe(), actual = S.config?.year, sig = Math.max(...anios) + 1, demo = !!S.cfg?.demo;
+  if (paso === 'borrar') {
+    return openSheet(`<h2>¿Borrar el ${actual}?</h2><p class="muted">Se borran para siempre todos los movimientos, fijos, ingresos y metas del ${actual}. Los otros años no se tocan. No se puede deshacer.</p>
+      <button class="btn danger" data-a="anioBorrarYa">Sí, borrar el ${actual}</button><div style="height:10px"></div><button class="btn sec" data-a="anioMenu">Cancelar</button>`);
+  }
+  openSheet(`<h2>Años</h2>
+    ${anios.map(y => `<button class="mv" data-a="anioIr" data-k="${y}"><span class="check ${y === actual ? 'on' : ''}">${ICONS.tick}</span><div class="grow"><div class="t">${y}</div></div>${y === actual ? '<span class="small muted">Viendo</span>' : ''}</button>`).join('')}
+    ${demo ? '' : `<div style="height:14px"></div><button class="btn" data-a="anioCrear" data-k="${sig}">Crear ${sig}</button>
+    <p class="small muted" style="margin:10px 2px 0">Copia de ${sig - 1} las listas, los gastos fijos, los presupuestos y los ingresos esperados. Las cuentas arrancan con el saldo con el que cerró ${sig - 1} y las metas siguen acumulando lo ahorrado. No copia los movimientos.</p>
+    ${anios.length > 1 ? `<div style="height:14px"></div><button class="btn sec" data-a="anioBorrar">Borrar el ${actual}…</button>` : ''}`}`);
+}
+async function cambiarAnio(y) {
+  closeSheet();
+  if (Number(y) === S.config?.year) return;
+  S.anio = Number(y); store.set('anio', S.anio);
+  S.months = {}; S.year = null; S.cuentas = null; S.mes = null; S.config = null;
+  await loadAll(true);
+  if (S.config) S.entry.fecha = fechaParaMes(MESES.indexOf(S.mes));
+  render();
+}
+async function crearAnio(y) {
+  openSheet(`<h2>Creando el ${y}…</h2><p class="muted">Copiando listas, fijos y presupuestos.</p><div class="sk"></div>`);
+  try {
+    await api('newYear', { year: Number(y) });
+    toast(`Listo ✓ ${y} creado con los saldos de cierre de ${y - 1}`);
+    await cambiarAnio(y);
+  } catch (e) { openSheet(`<h2>No se pudo crear el ${y}</h2><p class="muted">${esc(e.message)}</p><button class="btn sec" data-a="closeSheet">Cerrar</button>`); }
+}
+async function borrarAnioActual() {
+  const y = S.config.year, otros = aniosDe().filter(a => a !== y);
+  try { await api('delYear', { year: y }); toast(`${y} borrado`); closeSheet(); S.config = { ...S.config, year: null }; await cambiarAnio(Math.max(...otros)); }
+  catch (e) { toast(e.message, true); }
+}
+
 // ------------------------------------------------------------------ hojas modales
 function openSheet(html, onMount) {
   const root = $('#sheet-root');
@@ -679,6 +723,11 @@ document.addEventListener('click', async ev => {
   const a = el.dataset.a, k = el.dataset.k, row = el.dataset.row;
   const m = S.months[S.mes];
   switch (a) {
+    case 'anioMenu': sheetAnios(); break;
+    case 'anioIr': cambiarAnio(k); break;
+    case 'anioCrear': crearAnio(k); break;
+    case 'anioBorrar': sheetAnios('borrar'); break;
+    case 'anioBorrarYa': borrarAnioActual(); break;
     case 'navToggle': S.navMini = !S.navMini; store.set('navmini', S.navMini); render(); break;
     case 'hsort': { const dir = S.hist.col === k ? -S.hist.dir : (k === 'v' || k === 'f' ? -1 : 1); S.hist.col = k; S.hist.dir = dir; refrescarTabla(); break; }
     case 'tab': S.view = k; $('#view').scrollTop = 0; if (k === 'cuentas') S.cuentas = null; render(); if (k === 'anio') loadYear(); break;
