@@ -1,0 +1,22 @@
+# Finanzas · configuración del servidor en Cloudflare (Workers + D1). La guía paso a paso está en GUIA_DESPLIEGUE.md.
+name = "finanzas"
+main = "backend/src/index.js"
+compatibility_date = "2026-10-01"
+
+# la app web (carpeta web/) se sirve como archivos estáticos, gratis e ilimitados;
+# solo las rutas /api pasan por el servidor
+[assets]
+directory = "./web"
+binding = "ASSETS"
+run_worker_first = ["/api", "/api/*"]
+
+# Registro de personas nuevas: "abierto" (cualquiera puede crear su cuenta) o "cerrado".
+# Si quieres que solo entre quien tenga un código, crea el secreto CODIGO_INVITACION (ver la guía).
+[vars]
+REGISTRO = "abierto"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "finanzas"
+database_id = "07c37256-8537-4de6-b8b3-baf2369cc28f"
+migrations_dir = "backend/migrations"

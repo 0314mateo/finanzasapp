@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.log
+backend/test/cruce/hoja_out.json
+backend/test/cruce/js_out.json

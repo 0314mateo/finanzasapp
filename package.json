@@ -1,0 +1,15 @@
+{
+  "name": "finanzas",
+  "private": true,
+  "version": "18.0.0",
+  "description": "Finanzas personales: app web instalable (PWA) + servidor en Cloudflare Workers con base de datos D1",
+  "scripts": {
+    "test": "node --test backend/test/api.test.mjs backend/test/export.test.mjs backend/test/reset.test.mjs",
+    "dev": "wrangler dev",
+    "migrar:local": "wrangler d1 migrations apply finanzas --local",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

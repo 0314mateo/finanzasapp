@@ -1,0 +1,20 @@
+# Finanzas
+
+App de finanzas personales para varias personas, en pesos colombianos: presupuesto por categoría, gastos fijos, ingresos,
+cuentas y saldos, metas de ahorro, Ocio con sobrante que pasa al mes siguiente, resumen anual y exportación a Excel.
+
+**Cómo está armada**
+
+| Parte | Dónde | Qué hace |
+|---|---|---|
+| App del celular (PWA) | `web/` | La pantalla. Se instala en el celular y guarda una copia para ver sin conexión. |
+| Servidor | `backend/src/` | Cloudflare Worker: cuentas, seguridad y todos los cálculos (lo que antes hacían las fórmulas de la hoja). |
+| Base de datos | `backend/migrations/` | Cloudflare D1 (SQLite). Cada persona solo ve sus filas. |
+| Despliegue | `.github/workflows/desplegar.yml` | Al subir cambios a `main`: prueba, actualiza la base de datos y publica. |
+| Pruebas | `backend/test/` | Pruebas del servidor, cruce contra la hoja de Excel original, y pruebas en navegador. |
+| Migración | `apps-script/`, `plantilla_limpia.xlsx` | La versión anterior (Google Sheets). Solo hace falta para importar los datos viejos. |
+
+- **Instalar / publicar:** `GUIA_DESPLIEGUE.md` (paso a paso).
+- **Probar en tu computador:** `npm install`, `npm run migrar:local`, `npm run dev` y abre http://127.0.0.1:8787 (crea un archivo `.dev.vars` con `PEPPER=cualquier-texto-largo`).
+- **Pruebas:** `npm test`.
+- **Actualizar:** edita los archivos, súbelos a la rama `main` y GitHub publica la versión nueva sola.
