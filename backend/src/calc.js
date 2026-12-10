@@ -108,12 +108,23 @@ export function calcMes(D, k, memo) {
 }
 
 // ------------------------------------------------------------------ lo que ve la app: un mes
+// lo que traes al empezar el mes k: saldos iniciales (cuentas y tarjetas) + lo que sobró o faltó en los meses anteriores
+export function traeDeAntes(D, k, memo) {
+  const desde = D.st.inicio || 1;
+  if (k < desde) return 0;
+  let t = D.cuentas.reduce((a, c) => a + (c.n && esLiquida(c) ? num(c.ini) : 0), 0);
+  for (let j = desde; j < k; j++) t += calcMes(D, j, memo).disponible;
+  return round2(t);
+}
+
 export function leerMes(D, k) {
   const c = calcMes(D, k);
+  const trae = traeDeAntes(D, k, {});
   const ingReal = c.C31;
   const kpi = {
     ingReal, ingPres: c.B31, gastado: c.D6,
     ahorro: c.T39, disponible: c.disponible, libre: c.disponible - c.M25,
+    trae, saldoAhora: round2(trae + c.disponible), libreAhora: round2(trae + c.disponible - c.M25),
     pGastado: div(c.D6, ingReal), pAhorro: div(c.T39, ingReal), pFijos: div(c.I25, c.B31),
     pEjec: div(c.D6, c.U26), pendientes: c.M25, transferencias: c.K31
   };
@@ -210,15 +221,20 @@ export function leerCuadre(D, k) {
   const normales = ac.lista.filter(f => !f.tipo || f.tipo === 'cuenta'), esp = ac.lista.filter(f => f.tipo && f.tipo !== 'cuenta');
   const saldo = normales.reduce((a, f) => a + f.saldo, 0) + ac.sin.saldo;
   const memo = {};
-  let antes = 0, despues = 0, delMes = 0;
-  for (let j = 1; j <= 12; j++) { const d = calcMes(D, j, memo).disponible; if (j < k) antes += d; else if (j > k) despues += d; else delMes = d; }
-  const ini = normales.reduce((a, f) => a + f.ini, 0);
-  const tarjetas = esp.filter(f => f.tipo === 'tarjeta').reduce((a, f) => a + f.gas + f.fij + f.aho, 0);   // gastos con tarjeta: cuentan como gasto, pero no salieron de tus cuentas
-  const credito = esp.reduce((a, f) => a + f.env - f.rec, 0);                                               // pagos a tarjetas/deudas (−) y préstamos recibidos o cobrados (+)
-  let ahSin = 0; D.metaPlan.forEach(v => { if (!v.cuenta) ahSin += v.real; });                                // aportes a metas sin cuenta: cuentan como ahorro, pero no bajan ninguna cuenta
-  const esperado = delMes + ini + antes + despues + tarjetas + credito + ahSin;
+  const delMes = calcMes(D, k, memo).disponible, trae = traeDeAntes(D, k, memo);
+  let despues = 0; for (let j = k + 1; j <= 12; j++) despues += calcMes(D, j, memo).disponible;
+  const tarj = esp.filter(f => f.tipo === 'tarjeta');
+  const tarjetas = tarj.reduce((a, f) => a + f.gas + f.fij + f.aho - f.ini, 0);   // compras con tarjeta (cuentan como gasto pero no salieron de tus cuentas) y la deuda con la que empezó la tarjeta
+  const credito = esp.reduce((a, f) => a + f.env - f.rec, 0);                      // pagos a tarjetas/deudas (−) y préstamos recibidos o cobrados (+)
+  let ahSin = 0; D.metaPlan.forEach(v => { if (!v.cuenta) ahSin += v.real; });      // aportes a metas sin cuenta: restan del disponible, pero no bajan ninguna cuenta
+  let previo = 0; if (k >= (D.st.inicio || 1)) for (let j = 1; j < (D.st.inicio || 1); j++) previo += calcMes(D, j, memo).disponible;   // meses con datos antes de tu mes de inicio
+  // transferencias a las que les falta la cuenta de origen (el dinero «aparece») o la de destino (el dinero «desaparece»)
+  let sinCuenta = 0;
+  D.movs.filter(esTransf).forEach(m => { if (!m.cuenta && m.destino) sinCuenta += m.valor; else if (m.cuenta && !m.destino) sinCuenta -= m.valor; });
+  const ahora = delMes + trae;
+  const otros = saldo - (ahora + despues + previo + tarjetas + credito + ahSin + sinCuenta);
   const r2 = x => round2(x);
-  return { mes: MESES[k - 1], disponible: r2(delMes), ini: r2(ini), antes: r2(antes), despues: r2(despues), tarjetas: r2(tarjetas), credito: r2(credito), ahorroSinCuenta: r2(ahSin), otros: r2(saldo - esperado), saldo: r2(saldo) };
+  return { mes: MESES[k - 1], delMes: r2(delMes), trae: r2(trae), disponible: r2(ahora), despues: r2(despues), previo: r2(previo), tarjetas: r2(tarjetas), credito: r2(credito), ahorroSinCuenta: r2(ahSin), transfSinCuenta: r2(sinCuenta), otros: r2(otros), saldo: r2(saldo) };
 }
 
 // ------------------------------------------------------------------ resumen anual

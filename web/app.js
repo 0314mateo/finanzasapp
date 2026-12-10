@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '29';
+const APP_VERSION = '30';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -423,8 +423,8 @@ function vResumen(m) {
   const cats = m.cats.filter(c => c.real > 0 || c.pres > 0).sort((a, b) => (b.pres ? b.real / b.pres : 0) - (a.pres ? a.real / a.pres : 0) || b.real - a.real);
   return `${avisoPagos()}
   <div class="card hero"><div class="lbl">Disponible ahora</div>
-    <div class="big num ${k.disponible < 0 ? 'neg' : ''}">${money(k.disponible)}</div>
-    <div class="sub"><span>Libre tras fijos pendientes <b class="num ${k.libre < 0 ? 'neg' : ''}">${money(k.libre)}</b></span><span>Fijos pendientes <b class="num">${money(k.pendientes)}</b></span></div></div>
+    <div class="big num ${(k.saldoAhora ?? k.disponible) < 0 ? 'neg' : ''}">${money(k.saldoAhora ?? k.disponible)}</div>
+    <div class="sub">${k.trae !== undefined && Math.abs(k.trae) >= 0.5 ? `<span>Saldo que traes <b class="num ${k.trae < 0 ? 'neg' : ''}">${money(k.trae)}</b></span><span>Este mes <b class="num ${k.disponible < 0 ? 'neg' : ''}">${money(k.disponible)}</b></span>` : ''}<span>Libre tras fijos pendientes <b class="num ${(k.libreAhora ?? k.libre) < 0 ? 'neg' : ''}">${money(k.libreAhora ?? k.libre)}</b></span><span>Fijos pendientes <b class="num">${money(k.pendientes)}</b></span></div></div>
   <div style="margin:-4px 2px 12px"><button class="pill" data-a="cuadre">¿Por qué no coincide con mis cuentas?</button></div>
   ${alertas.length ? `<div class="row" style="flex-wrap:wrap;margin:-2px 0 12px;gap:6px">${alertas.map(a => `<span class="pill ${a[0]}" ${a[2] ? `title="${esc(a[2])}"` : ''}>${esc(a[1])}</span>`).join('')}</div>` : ''}
   <div class="grid2 stats3" style="margin-bottom:12px">
@@ -770,18 +770,20 @@ function avisoPagos() {
 async function sheetCuadre() {
   openSheet('<h2>¿Por qué no coincide con Cuentas?</h2><div class="sk"></div>');
   let q; try { q = (await api('reconcile', { mes: S.mes })).cuadre; } catch (e) { closeSheet(); return toast(e.message, true); }
-  const fila = (t, v, nota, fuerte) => `<div class="item"><div class="row between"><span ${fuerte ? 'style="font-weight:650"' : ''}>${t}</span><b class="num ${v < 0 ? 'neg' : ''}">${v < 0 ? '−' : ''}${money(Math.abs(v))}</b></div>${nota ? `<div class="small muted" style="margin-top:2px">${nota}</div>` : ''}</div>`;
+  const fila = (t, v, nota) => `<div class="item"><div class="row between"><span>${t}</span><b class="num ${v < 0 ? 'neg' : ''}">${v < 0 ? '−' : ''}${money(Math.abs(v))}</b></div>${nota ? `<div class="small muted" style="margin-top:2px">${nota}</div>` : ''}</div>`;
   const sig = v => Math.abs(v) >= 0.5;
+  const hay = sig(q.previo) || sig(q.transfSinCuenta) || sig(q.despues) || sig(q.tarjetas) || sig(q.credito) || sig(q.ahorroSinCuenta) || sig(q.otros);
   openSheet(`<h2>¿Por qué no coincide con Cuentas?</h2>
-    <p class="muted small">«Disponible ahora» es solo de ${esc(q.mes)}: lo que entró menos lo que gastaste y ahorraste en este mes. Tus cuentas suman todo el año. La diferencia sale de estas piezas:</p>
-    ${fila('Disponible de ' + esc(q.mes), q.disponible, 'Lo que ves en el Resumen del mes.')}
-    ${sig(q.ini) ? fila('Saldos con que empezaste', q.ini, 'Lo que ya tenías en cada cuenta al comenzar el año.') : ''}
-    ${sig(q.antes) ? fila('Lo que sobró o faltó de meses anteriores', q.antes, 'Ingresos menos gastos y ahorros de los meses anteriores.') : ''}
+    <p class="muted small">«Disponible ahora» es lo que traes de meses anteriores más lo de ${esc(q.mes)}. Tus cuentas suman además estas piezas:</p>
+    ${fila('Disponible ahora', q.disponible, 'Lo que ves en el Resumen del mes.')}
+    ${sig(q.previo) ? fila('Meses antes de tu mes de inicio', q.previo, 'Movimientos de meses anteriores al mes desde el que cuentas (se cambia en Año → Cambiar).') : ''}
     ${sig(q.despues) ? fila('Meses que vienen', q.despues, 'Movimientos ya registrados en meses posteriores.') : ''}
-    ${sig(q.tarjetas) ? fila('Compras con tarjeta', q.tarjetas, 'Cuentan como gasto, pero todavía no salieron de tus cuentas: la plata sigue ahí hasta que pagues la tarjeta.') : ''}
+    ${sig(q.tarjetas) ? fila('Tarjetas', q.tarjetas, 'Compras con tarjeta: cuentan como gasto, pero la plata sigue en tus cuentas hasta que pagues la tarjeta.') : ''}
     ${sig(q.credito) ? fila('Pagos a tarjetas y deudas, y préstamos', q.credito, 'Pagar una tarjeta o una deuda baja tus cuentas pero no es un gasto; un préstamo recibido las sube.') : ''}
+    ${sig(q.transfSinCuenta) ? fila('Transferencias sin cuenta de origen o destino', q.transfSinCuenta, 'Una transferencia sin cuenta de origen hace aparecer plata en tu saldo sin descontarla de ningún lado. Ábrela en el Historial y elige la cuenta.') : ''}
     ${sig(q.ahorroSinCuenta) ? fila('Ahorros sin cuenta de origen', q.ahorroSinCuenta, 'Aportes a metas que no dices de qué cuenta salieron: restan del disponible, pero ninguna cuenta baja. Asígnales cuenta en la meta para que cuadre.') : ''}
-    ${sig(q.otros) ? fila('Otros ajustes', q.otros, 'Diferencias que no vienen de lo anterior. Si es grande, revisa movimientos sin cuenta.') : ''}
+    ${sig(q.otros) ? fila('Otros ajustes', q.otros, 'Diferencias que no vienen de lo anterior. Si es grande, revisa transferencias o movimientos sin cuenta en el Historial.') : ''}
+    ${hay ? '' : '<div class="item small muted">No hay diferencias: tu disponible coincide con tus cuentas ✓</div>'}
     <div class="item" style="border-top:2px solid var(--line)"><div class="row between"><b>Saldo en tus cuentas</b><b class="num ${q.saldo < 0 ? 'neg' : ''}" style="font-size:18px">${money(q.saldo)}</b></div></div>
     <div style="height:14px"></div><button class="btn sec" data-a="closeSheet">Cerrar</button>`);
 }

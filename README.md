@@ -60,3 +60,7 @@ Además de ingresos y movimientos, los **gastos fijos ya pagados** y los **aport
 
 En el Resumen del mes, un botón explica pieza por pieza la diferencia entre «Disponible ahora» (solo del mes) y el saldo de Cuentas (todo el año): saldos iniciales, lo que sobró de meses anteriores, compras con tarjeta que aún no salen de las cuentas, pagos de tarjetas y deudas, ahorros sin cuenta de origen y otros ajustes.
 
+**Disponible ahora incluye lo que traes** (v30)
+
+En el Resumen del mes, «Disponible ahora» ahora es **lo que traes de meses anteriores** (saldos iniciales más lo que sobró o faltó desde tu mes de inicio) **más lo de este mes**, y «Libre tras fijos pendientes» se calcula sobre ese total. La tarjeta muestra las dos partes («Saldo que traes» y «Este mes»). El servidor sigue entregando `kpi.disponible` (solo el mes, igual a la hoja original) y agrega `trae`, `saldoAhora` y `libreAhora`. El botón «¿Por qué no coincide con mis cuentas?» concilia ese número con el saldo de Cuentas: meses antes del inicio y los que vienen, tarjetas, pagos de tarjetas y deudas, ahorros y transferencias sin cuenta.
+
