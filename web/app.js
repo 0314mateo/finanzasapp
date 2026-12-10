@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '25';
+const APP_VERSION = '26';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -71,6 +71,7 @@ const store = {
   del(k) { try { localStorage.removeItem('fin.' + k); } catch { /* nada */ } },
 };
 
+const _inicio = store.get('inicio', 'dashboard');
 const S = {
   navMini: store.get('navmini', false),
   anio: store.get('anio', null),           // año que se está viendo (cada año es un libro aparte)
@@ -82,7 +83,7 @@ const S = {
   cuentas: null,                          // saldos por cuenta
   credito: null,                          // tarjetas, deudas y lo que me deben
   dash: null,                             // datos del dashboard (año + cuentas + crédito + mes actual)
-  view: 'registrar',
+  view: ['dashboard', 'registrar', 'resumen', 'fijos', 'cuentas', 'credito', 'anio', 'historial'].includes(_inicio) ? _inicio : 'dashboard',   // pantalla de inicio (se cambia en Ajustes)
   mes: null,                              // mes que se está viendo
   queue: store.get('queue', []),
   loading: false, offline: false, stamp: null, flushing: false,
@@ -92,6 +93,8 @@ const S = {
 if (S.cfg && !S.cfg.demo && !S.cfg.token) { if (S.cfg.url) store.set('viejo', { url: S.cfg.url, key: S.cfg.key }); S.cfg = null; store.del('cfg'); }
 const cache = store.get('cache', null);
 if (cache && S.anio && cache.config && cache.config.year !== S.anio) S.anio = cache.config.year;
+const dashc = store.get('dashc', null);
+if (dashc && dashc.anio === S.anio && dashc.d && !dashc.d.error) S.dashCache = dashc.d;   // el Dashboard abre al instante con lo último que se vio
 if (cache) { S.config = cache.config; S.months = cache.months || {}; S.year = cache.year; S.stamp = cache.stamp; }
 
 function persist() {
@@ -135,21 +138,28 @@ async function api(action, data = {}, ms = 30000, extra = {}) {
 // ------------------------------------------------------------------ carga de datos
 const nowMes = () => S.config?.mesActual || MESES[new Date().getMonth()];
 
+// la primera carga a veces tarda (servidor dormido o señal débil): se vuelve a intentar sola antes de rendirse
+async function apiReintento(action, data, intentos = 3) {
+  for (let k = 1; ; k++) {
+    try { return await api(action, data, 15000); }
+    catch (e) { if (!e.network || k >= intentos) throw e; await new Promise(r => setTimeout(r, 1200 * k)); }
+  }
+}
 async function loadAll(force = false) {
   if (!S.cfg) return;
   S.loading = true; render();
   try {
     const mes = S.mes || (S.config ? nowMes() : null);       // sin datos previos (año recién elegido) el servidor decide el mes
     let r;
-    try { r = await api('bootstrap', mes ? { mes } : {}); }
+    try { r = await apiReintento('bootstrap', mes ? { mes } : {}); }
     catch (e) { if (S.anio && /no existe/.test(e.message)) { S.anio = null; store.del('anio'); S.months = {}; S.year = null; S.mes = null; r = await api('bootstrap', {}); } else throw e; }
     S.config = r.config; S.months[r.month.mes] = r.month; S.mes = S.mes || r.month.mes;
     S.anio = r.config.year; store.set('anio', S.anio);
-    S.stamp = Date.now(); S.offline = false;
+    S.stamp = Date.now(); S.offline = false; S.loadErr = false;
     if (!S.entry.cuenta && S.config.cuentas.length) S.entry.cuenta = '';
     persist();
   } catch (e) {
-    S.offline = !!e.network;
+    S.offline = !!e.network; S.loadErr = true;
     toast(e.message, true);
   }
   S.loading = false; render();
@@ -215,7 +225,7 @@ const buzz = () => { try { navigator.vibrate?.(12); } catch { /* sin vibración 
 
 const TITULOS = { registrar: 'Registrar', resumen: 'Resumen del mes', dashboard: 'Dashboard', fijos: 'Gastos fijos', cuentas: 'Cuentas', credito: 'Tarjetas y deudas', anio: 'Año', historial: 'Historial' };
 // [clave, nombre, icono, nombre corto para el menú del celular]
-const TABS = [['registrar', 'Registrar', ICONS.plus], ['dashboard', 'Dashboard', ICONS.grid, 'Panel'], ['resumen', 'Resumen del mes', ICONS.pie, 'Mes'], ['fijos', 'Fijos', ICONS.check],
+const TABS = [['dashboard', 'Dashboard', ICONS.grid, 'Panel'], ['registrar', 'Registrar', ICONS.plus], ['resumen', 'Resumen del mes', ICONS.pie, 'Mes'], ['fijos', 'Fijos', ICONS.check],
   ['cuentas', 'Cuentas', ICONS.wallet], ['credito', 'Deudas', ICONS.card], ['anio', 'Año', ICONS.chart], ['historial', 'Historial', ICONS.list]];
 
 // vistas que hablan de todo el año: en el celular la cabecera muestra su título y el año, no el mes
@@ -260,8 +270,14 @@ function render() {
   const v = $('#view');
   const m = S.months[S.mes || nowMes()];
   const scroll = v.scrollTop;
-  if (!m || !S.config) { v.innerHTML = '<div class="sk"></div><div class="sk"></div><div class="sk"></div>'; return; }
-  const fn = { registrar: vRegistrar, resumen: vResumen, fijos: vFijos, cuentas: vCuentas, credito: vCredito, dashboard: vDashboard, anio: vAnio, historial: vHistorial }[S.view];
+  if (!m || !S.config) {
+    v.innerHTML = S.loadErr && !S.loading
+      ? '<div class="empty">No se pudo cargar tu información.<br>Revisa tu conexión e inténtalo de nuevo.<br><button class="pill" data-a="recargar" style="margin-top:12px">Reintentar</button></div>'
+      : '<div class="sk"></div><div class="sk"></div><div class="sk"></div>';
+    return;
+  }
+  // las vistas de credito.js y dashboard.js se cargan después de este archivo: se buscan recién al dibujar
+  const fn = { registrar: () => vRegistrar, resumen: () => vResumen, fijos: () => vFijos, cuentas: () => vCuentas, credito: () => vCredito, dashboard: () => vDashboard, anio: () => vAnio, historial: () => vHistorial }[S.view]();
   v.innerHTML = fn(m);
   if (S.view === 'registrar') fitAmt($('#amt'));
   if (S.view !== 'registrar') v.scrollTop = scroll;
@@ -964,6 +980,7 @@ document.addEventListener('change', ev => {
   if (el.dataset?.a === 'destino') { S.entry.destino = el.value; render(); }
   if (el.dataset?.a === 'ahorro') { S.entry.ahorro = el.value; render(); }
   if (el.dataset?.a === 'hcat') { S.hist.cat = el.value; refrescarTabla(); }
+  if (el.id === 'inicio-pg') { store.set('inicio', el.value); toast('Se abrirá en esa pantalla ✓'); }
   if (el.id === 'tema') { store.set('tema', el.value); aplicarTema(); }
   if (el.id === 'm-modo') aporteModo();
   if (el.id === 'o-modo') $('#o-mw').style.display = el.value === 'monto' ? '' : 'none';
@@ -1031,9 +1048,18 @@ function emptyMonth(mes) {
 }
 
 // ------------------------------------------------------------------ arranque
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const tenia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => { });
+  // salió una versión nueva: se recarga sola, salvo que estés escribiendo un monto
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (tenia && !S.entry.digits && !document.querySelector('.sheet')) location.reload(); });
+}
 if (S.cfg?.demo && !S.config) { S.config = DEMO.config; S.mes = DEMO.config.mesActual; S.months = JSON.parse(JSON.stringify(DEMO.months)); S.year = DEMO.year; }
 S.mes = S.mes || (S.config ? S.config.mesActual : null);
-render();
-if (S.cfg && !S.cfg.demo) loadAll();
-if (new URLSearchParams(location.search).has('demo') && !S.cfg) { document.querySelector('[data-a=demo]')?.click(); }
+// se dibuja cuando ya cargaron todos los archivos (credito.js y dashboard.js vienen después de este)
+function arrancar() {
+  render();
+  if (S.cfg && !S.cfg.demo) loadAll();
+  if (new URLSearchParams(location.search).has('demo') && !S.cfg) { document.querySelector('[data-a=demo]')?.click(); }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arrancar); else arrancar();

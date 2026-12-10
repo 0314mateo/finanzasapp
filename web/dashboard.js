@@ -3,18 +3,21 @@
 
 
 async function loadDash() {
-  if (!S.config) return;
+  if (!S.config || S.dashBusy) return;
   if (S.cfg?.demo) {
     S.year = S.year || DEMO.year;
     S.dash = { year: DEMO.year, cuentas: DEMO.cuentas, credito: DEMO_CREDITO(), mes: S.months[S.config.mesActual] || S.months[S.mes] };
     render(); return;
   }
+  S.dashBusy = true;
   try {
     const conCuentas = !!S.config.cuentasListas;
     const [y, c, cr, m] = await Promise.all([api('year'), conCuentas ? api('accounts') : null, api('credit').catch(() => null), api('month', { mes: S.config.mesActual })]);
     S.year = y.year; S.offline = false;
-    S.dash = { year: y.year, cuentas: c ? c.cuentas : null, credito: cr ? cr.credito : null, mes: m.month };
-  } catch (e) { S.offline = !!e.network; toast(e.message, true); S.dash = S.dash || { error: true }; }
+    S.dash = { year: y.year, cuentas: c ? c.cuentas : null, credito: cr ? cr.credito : null, mes: m.month }; S.dashCache = S.dash;
+    store.set('dashc', { anio: S.config.year, d: S.dash });
+  } catch (e) { S.offline = !!e.network; if (!S.dashCache) toast(e.message, true); S.dash = S.dashCache || S.dash || { error: true }; }
+  S.dashBusy = false;
   if (S.view === 'dashboard') render();
 }
 
@@ -47,7 +50,8 @@ function proximosHtml(d) {
 }
 
 function vDashboard() {
-  const d = S.dash;
+  if (!S.dash && S.dashCache) loadDash();                       // se ve lo último y se renueva por detrás
+  const d = S.dash || S.dashCache;
   if (!d) { loadDash(); return '<div class="sk"></div><div class="sk"></div><div class="sk"></div>'; }
   if (d.error) return `<div class="empty">No se pudo armar el dashboard.<br><button class="pill" data-a="dashRecargar" style="margin-top:10px">Reintentar</button></div>`;
   const y = d.year, k = y.kpi, m = d.mes, c = d.cuentas, cr = d.credito;

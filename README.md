@@ -43,3 +43,7 @@ Identidad propia, «libro contable moderno»: la tarjeta principal de cada secci
 **Mi mes empieza el día… (v25)**
 
 En Ajustes, cada persona puede elegir el día en que empieza su mes (1 a 28). Con 25, «Enero» va del 25 de diciembre al 24 de enero: todo lo que se registra desde el 25 cuenta para el mes siguiente, y el ocio, el resumen, el dashboard y los fijos usan ese mismo período. Con 1 (lo normal) no cambia nada. Es una preferencia de la persona, igual en todos sus años (columna `dia_mes` en `libros`, migración `0004`). El 25–31 de diciembre pertenece al enero del año siguiente: para registrarlo hace falta tener creado ese año, y la app cambia de año sola al elegir esa fecha. Lo que ya estaba registrado no se mueve de mes, ni siquiera al editarlo sin cambiar la fecha.
+
+**Pantalla de inicio y carga rápida** (v26)
+
+La app abre en el **Dashboard** (se cambia en Ajustes → Pantalla de inicio). Se abre al instante con lo último guardado en el celular y se renueva por detrás; si no hay señal, se ve igual. Antes la app esperaba a la red para cada archivo y, con señal mala, quedaba en blanco hasta recargar. Ahora el service worker responde primero con lo guardado y actualiza por detrás (cuando sale una versión nueva, la app se recarga sola), la primera carga reintenta sola si falla, y si no se logra conectar muestra un botón «Reintentar». También se arregló un error al arrancar que dejaba la pantalla vacía hasta que llegaban los datos.

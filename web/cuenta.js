@@ -62,7 +62,7 @@ async function ctEnviar() {
     const ak = await ctDerivar(email, clave);
     const j = await ctPost('/api/auth/' + (reg ? 'register' : 'login'), reg ? { email, ak, codigo: S.ct.codigo || '' } : { email, ak });
     if (store.get('ultimoEmail', '') !== email) {                         // otra persona en este dispositivo: nada de lo anterior se mezcla
-      ['cache', 'queue'].forEach(x => store.del(x)); S.queue = []; S.months = {}; S.year = null; S.config = null; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; store.del('wz'); S.wz = null;
+      ['cache', 'queue', 'dashc'].forEach(x => store.del(x)); S.queue = []; S.months = {}; S.year = null; S.config = null; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; store.del('wz'); S.wz = null;
     }
     S.cfg = { token: j.token, email }; store.set('cfg', S.cfg); store.set('ultimoEmail', email); S.ct = null;
     S.entry.fecha = todayIso();
@@ -84,7 +84,7 @@ function ctSesionVencida() {
 }
 
 function ctLimpiarLocal() {
-  ['cfg', 'cache', 'queue', 'wz', 'ultimoEmail'].forEach(x => store.del(x));
+  ['cfg', 'cache', 'queue', 'dashc', 'wz', 'ultimoEmail'].forEach(x => store.del(x));
   S.cfg = null; S.queue = []; S.months = {}; S.year = null; S.config = null; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; S.wz = null; S.ct = null;
 }
 
@@ -94,6 +94,8 @@ function sheetSettings() {
   const dentro = !!c.token;
   openSheet(`<h2>Ajustes</h2>
     ${dentro ? `<div class="item"><span class="muted">Cuenta</span><br><b>${esc(c.email)}</b></div>` : c.demo ? '<div class="item"><span class="muted">Estás viendo datos de ejemplo.</span></div>' : ''}
+    <label>Pantalla de inicio</label>
+    <select class="field" id="inicio-pg">${TABS.map(([k, l]) => `<option value="${k}" ${store.get('inicio', 'dashboard') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     <label>Apariencia</label>
     <select class="field" id="tema">${[['auto', 'Automática (según tu dispositivo)'], ['oscuro', 'Oscura'], ['claro', 'Clara']].map(([v, t]) => `<option value="${v}" ${(store.get('tema', 'auto')) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     ${dentro && S.config ? `<div style="height:10px"></div><button class="btn sec" data-a="periodoEditar">Mi mes empieza el día ${diaMes()}</button>
