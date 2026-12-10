@@ -3,7 +3,10 @@
 
 export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
   'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-export const MAXN = { cats: 20, cuentas: 10, metas: 8 };
+// cuentas normales: posiciones 0-9. Tarjetas y deudas (cuentas especiales): posiciones 10-29.
+export const MAXN = { cats: 20, cuentas: 10, metas: 8, especiales: 20 };
+export const esEsp = c => !!c && !!c.tipo && c.tipo !== 'cuenta';
+const esLiquida = c => !esEsp(c) || c.tipo === 'tarjeta';   // lo que cuenta como «mi plata»: cuentas y tarjetas (préstamos no)
 
 export const num = v => (typeof v === 'number' && isFinite(v) ? v : 0);
 export const txt = v => (v === null || v === undefined ? '' : String(v));
@@ -141,14 +144,17 @@ export function leerConfig(D, ahora) {
     corte: MESES[mesCorte(D.st.year, D.st.tz, ahora) - 1],
     meses: MESES,
     categorias: D.cats.filter(c => c.n).map(c => ({ n: c.n, ocio: !!c.ocio })),
-    cuentas: nombresCuentas(D),
+    cuentas: D.cuentas.filter(c => c.n && !esEsp(c)).map(c => c.n),                           // para ingresos, ahorro y fijos
+    cuentasGasto: D.cuentas.filter(c => c.n && (!esEsp(c) || c.tipo === 'tarjeta')).map(c => c.n), // para pagar un gasto: cuentas y tarjetas
+    cuentasTodas: nombresCuentas(D),                                                           // para transferencias
+    especiales: D.cuentas.filter(c => c.n && esEsp(c)).map(c => ({ n: c.n, tipo: c.tipo })),
     tipos: ['Gasto', 'Transferencia'],
     metas: nombresMetas(D),
     cuentasListas: true,
     asistente: D.st.asistente,
     listas: {
       cats: pad(D.cats.map(c => (c.n ? { n: c.n, ocio: !!c.ocio } : { n: '', ocio: false })), MAXN.cats, { n: '', ocio: false }),
-      cuentas: pad(D.cuentas.map(c => (c.n ? { n: c.n, ini: c.ini } : { n: '', ini: 0 })), MAXN.cuentas, { n: '', ini: 0 }),
+      cuentas: pad(D.cuentas.slice(0, MAXN.cuentas).map(c => (c.n ? { n: c.n, ini: c.ini } : { n: '', ini: 0 })), MAXN.cuentas, { n: '', ini: 0 }),
       metas: pad(D.metas.map(c => (c.n ? { n: c.n, obj: c.obj === null || c.obj === undefined ? null : c.obj } : { n: '', obj: null })), MAXN.metas, { n: '', obj: null })
     }
   };
@@ -174,7 +180,7 @@ export function leerCuentas(D) {
     D.metaPlan.forEach(v => { if (v.cuenta === n) aho += v.real; });
     const rec = todosMov.filter(m => esTransf(m) && m.destino === n).reduce((a, m) => a + m.valor, 0);
     const env = todosMov.filter(m => esTransf(m) && m.cuenta === n).reduce((a, m) => a + m.valor, 0);
-    filas.push({ n, ini: num(cu.ini), ing, gas, fij, aho, rec, env, saldo: num(cu.ini) + ing - gas - fij - aho + rec - env });
+    filas.push({ n, tipo: cu.tipo || 'cuenta', ini: num(cu.ini), ing, gas, fij, aho, rec, env, saldo: num(cu.ini) + ing - gas - fij - aho + rec - env });
   });
   const suma = k => filas.reduce((a, f) => a + f[k], 0);
   const sin = {
@@ -193,7 +199,7 @@ export function leerAnio(D, ahora) {
   const inicioN = D.st.inicio || 1;
   const memo = {};
   const C = []; for (let k = 1; k <= 12; k++) C.push(calcMes(D, k, memo));
-  const saldoIni = D.cuentas.reduce((a, c) => a + (c.n ? num(c.ini) : 0), 0);
+  const saldoIni = D.cuentas.reduce((a, c) => a + (c.n && esLiquida(c) ? num(c.ini) : 0), 0);
 
   const filaMes = k => {
     const c = C[k - 1];
@@ -267,5 +273,73 @@ export function leerAnio(D, ahora) {
   return {
     corte: MESES[corteN - 1], corteN, inicio: MESES[inicioN - 1], inicioN, year: D.st.year,
     kpi, meses, cats: catsOut, metas, acum: arr(acum), total: arr(total)
+  };
+}
+
+// ------------------------------------------------------------------ tarjetas de crédito, deudas y lo que me deben
+const pad2 = n => String(n).padStart(2, '0');
+const isoDe = (y, m, d) => y + '-' + pad2(m) + '-' + pad2(d);
+const diasEn = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();       // m de 1 a 12
+const difDias = (a, b) => Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 864e5);
+
+// próxima vez que cae el día `dia` del mes, desde hoy (hoy cuenta)
+export function proximoDia(h, dia) {
+  if (!dia) return null;
+  let y = h.y, m = h.m, d = Math.min(dia, diasEn(y, m));
+  if (d < h.d) { m++; if (m > 12) { m = 1; y++; } d = Math.min(dia, diasEn(y, m)); }
+  return { iso: isoDe(y, m, d), dias: difDias(h, { y, m, d }) };
+}
+const partesIso = iso => { const [y, m, d] = String(iso).split('-').map(Number); return { y, m, d }; };
+export function sumarMeses(iso, n) {
+  const p = partesIso(iso); let m = p.m - 1 + n; const y = p.y + Math.floor(m / 12); m = ((m % 12) + 12) % 12 + 1;
+  return isoDe(y, m, Math.min(p.d, diasEn(y, m)));
+}
+// cuántas cuotas ya «corrieron» según el calendario (una por cada mes cumplido desde la compra)
+export function cuotasCorridas(plan, h) {
+  const c = partesIso(plan.fecha);
+  let k = (h.y - c.y) * 12 + (h.m - c.m);
+  if (h.d < c.d) k -= 1;
+  return Math.max(0, Math.min(plan.n, k));
+}
+
+export function leerCredito(D, planes, ahora) {
+  const h = hoy(D.st.tz, ahora);
+  const filas = leerCuentas(D).lista;
+  const tarjetas = [], deudas = [], cobrar = [];
+  D.cuentas.forEach((cu, pos) => {
+    if (!cu.n || !esEsp(cu)) return;
+    const f = filas.find(x => x.n === cu.n) || { saldo: 0, ini: 0, rec: 0, env: 0 };
+    const base = { pos, n: cu.n, saldo: f.saldo, cuota: cu.cuota == null ? null : cu.cuota, limite: cu.limite || '', nota: cu.nota || '' };
+    if (cu.tipo === 'tarjeta') {
+      const deuda = Math.max(0, -f.saldo);
+      const mias = planes.filter(p => p.tarjeta === cu.n).map(p => {
+        const k = cuotasCorridas(p, h), rest = p.n - k;
+        return { id: p.id, c: p.concepto, capital: p.capital, n: p.n, cuota: p.cuota, interes: p.interes, fecha: p.fecha, year: p.year,
+          pagadas: k, restantes: rest, pendiente: rest * p.cuota, fin: sumarMeses(p.fecha, p.n), terminada: rest === 0 };
+      });
+      tarjetas.push({
+        ...base, cupo: cu.cupo == null ? null : cu.cupo, corte: cu.corte || null, pago: cu.pago || null,
+        deuda, aFavor: Math.max(0, f.saldo), disponible: cu.cupo == null ? null : Math.max(0, cu.cupo - deuda),
+        uso: cu.cupo ? div(deuda, cu.cupo) : null, proxCorte: proximoDia(h, cu.corte), proxPago: proximoDia(h, cu.pago),
+        planes: mias, enCuotas: mias.reduce((a, p) => a + p.pendiente, 0)
+      });
+    } else if (cu.tipo === 'deuda') {
+      const original = Math.max(0, -num(f.ini)) + f.env, abonado = f.rec, pendiente = Math.max(0, -f.saldo);
+      deudas.push({ ...base, original, abonado, pendiente, pct: div(abonado, original), saldada: pendiente < 0.5, vencida: !!cu.limite && cu.limite < isoDe(h.y, h.m, h.d) && pendiente >= 0.5,
+        diasLimite: cu.limite ? difDias(h, partesIso(cu.limite)) : null });
+    } else {
+      const original = Math.max(0, num(f.ini)) + f.rec, abonado = f.env, pendiente = Math.max(0, f.saldo);
+      cobrar.push({ ...base, original, abonado, pendiente, pct: div(abonado, original), saldada: pendiente < 0.5, vencida: !!cu.limite && cu.limite < isoDe(h.y, h.m, h.d) && pendiente >= 0.5,
+        diasLimite: cu.limite ? difDias(h, partesIso(cu.limite)) : null });
+    }
+  });
+  const sum = (a, k) => a.reduce((t, x) => t + x[k], 0);
+  return {
+    tarjetas, deudas, cobrar,
+    resumen: {
+      deboTarjetas: sum(tarjetas, 'deuda'), deboDeudas: sum(deudas, 'pendiente'), meDeben: sum(cobrar, 'pendiente'),
+      cuotasPendientes: sum(tarjetas, 'enCuotas'), cupoTotal: sum(tarjetas.filter(t => t.cupo != null), 'cupo'),
+      disponibleTarjetas: sum(tarjetas.filter(t => t.disponible != null), 'disponible')
+    }
   };
 }

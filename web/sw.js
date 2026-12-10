@@ -1,6 +1,6 @@
 // Service worker: deja la app disponible sin conexión. Nunca guarda en caché las llamadas a la API.
-const VERSION = 'finanzas-v21';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'wizard.js', 'cuenta.js', 'export.js', 'demo-data.js', 'manifest.webmanifest',
+const VERSION = 'finanzas-v22';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'credito.js', 'wizard.js', 'cuenta.js', 'export.js', 'demo-data.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

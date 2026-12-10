@@ -80,8 +80,9 @@ const Xlsx = (() => {
       Object.keys(m.catPlan).forEach(n => { if (m.catPlan[n]) pres.push([m.mes, n, N(m.catPlan[n])]); });
     });
     const listas = [H('Categorías', '¿Cuenta como ocio?', '', 'Cuentas', 'Saldo inicial', '', 'Metas', 'Objetivo del año')];
+    const propias = datos.cuentas.filter(x => x.n && !x.tipo);                       // las tarjetas y deudas van en su propia hoja
     for (let i = 0; i < 20; i++) {
-      const c = datos.cats[i] || {}, u = datos.cuentas[i] || {}, t = datos.metas[i] || {};
+      const c = datos.cats[i] || {}, u = propias[i] || {}, t = datos.metas[i] || {};
       if (c.n || u.n || t.n) listas.push([c.n || '', c.n ? (c.ocio ? 'Sí' : 'No') : '', '', u.n || '', u.n ? N(u.ini) : '', '', t.n || '', t.n ? N(t.obj) : '']);
     }
     const hojas = [
@@ -92,6 +93,16 @@ const Xlsx = (() => {
       { name: 'Presupuestos', rows: pres, widths: [12, 22, 20] },
       { name: 'Listas', rows: listas, widths: [22, 18, 3, 20, 16, 3, 24, 18] }
     ];
+    const especiales = datos.cuentas.filter(x => x.n && x.tipo);
+    if (especiales.length) {
+      const nombreTipo = { tarjeta: 'Tarjeta de crédito', deuda: 'Yo debo', cobrar: 'Me deben' };
+      hojas.push({ name: 'Tarjetas y deudas', rows: [H('Nombre', 'Tipo', 'Saldo al empezar el año', 'Cupo', 'Día de corte', 'Día de pago', 'Cuota mensual', 'Fecha límite', 'Nota'),
+        ...especiales.map(x => [x.n, nombreTipo[x.tipo] || x.tipo, N(x.ini), N(x.cupo), x.corte || '', x.pago || '', N(x.cuota), x.limite || '', x.nota || ''])], widths: [24, 18, 20, 14, 12, 12, 14, 14, 30] });
+    }
+    if ((datos.cuotas || []).length) {
+      hojas.push({ name: 'Compras a cuotas', rows: [H('Tarjeta', 'Compra', 'Fecha', 'Valor', 'Cuotas', 'Cuota mensual', 'Intereses'),
+        ...datos.cuotas.map(x => [x.tarjeta, x.c, x.f, N(x.capital), x.n, N(x.cuota), N(x.interes)])], widths: [22, 28, 12, 14, 8, 14, 14] });
+    }
     if (anio) {
       const r = [H('Mes', 'Ingreso esperado', 'Ingreso real', 'Gasto presupuestado', 'Gasto real', 'Ahorro planeado', 'Ahorro real', 'Disponible', '% ahorro', '% ejecución', 'Estado')];
       anio.meses.forEach(m => r.push([m.mes, N(m.ingPres), N(m.ingReal), N(m.gastPres), N(m.gastReal), N(m.ahPres), N(m.ahReal), N(m.disp), P(m.pAhorro), P(m.pEjec), m.estado]));

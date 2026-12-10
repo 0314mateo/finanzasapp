@@ -1,6 +1,6 @@
 // Acciones de la API. Mismo contrato que tenía Code.gs (Apps Script), pero sobre una base de datos real.
-import { MESES, MAXN, num, txt, hoy, leerMes, leerAnio, leerConfig, leerCuentas } from './calc.js';
-import { Fallo, fallo, cargarAjustes, cargarListas, cargarTodo } from './db.js';
+import { MESES, MAXN, num, txt, hoy, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, esEsp } from './calc.js';
+import { Fallo, fallo, cargarAjustes, cargarListas, cargarTodo, cargarPlanes } from './db.js';
 
 const MAX_FIJOS = 20, MAX_INGRESOS = 10, MAX_MOVS = 400;
 
@@ -495,6 +495,8 @@ async function guardarListas(db, uid, req, D) {
     return n ? v : null;
   });
   if (!cats.some(c => c.n)) fallo('Debe haber al menos una categoría');
+  const esp = D.cuentas.slice(MAXN.cuentas).filter(c => c.n);
+  cuentas.forEach(c => { if (c.n && esp.some(e => mismoNombre(e.n, c.n))) fallo('«' + c.n + '» ya es una tarjeta o deuda'); });
   // lo que ya se usa en algún movimiento no se puede quitar ni renombrar
   const uso = {
     cats: new Set((await db.prepare("SELECT cat AS n FROM movs WHERE libro = ? UNION SELECT cat FROM fijos WHERE libro = ?").bind(uid, uid).all()).results.map(r => r.n)),
@@ -509,7 +511,7 @@ async function guardarListas(db, uid, req, D) {
   const j = (arr, f) => JSON.stringify(arr.filter(x => x.n).map(f));
   await db.batch([
     db.prepare('DELETE FROM cats WHERE libro = ?').bind(uid),
-    db.prepare('DELETE FROM cuentas WHERE libro = ?').bind(uid),
+    db.prepare('DELETE FROM cuentas WHERE libro = ? AND pos < ?').bind(uid, MAXN.cuentas),   // las tarjetas y deudas (pos 10+) no se tocan
     db.prepare('DELETE FROM metas WHERE libro = ?').bind(uid),
     db.prepare("INSERT INTO cats (libro, pos, name, ocio) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(cats, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
     db.prepare("INSERT INTO cuentas (libro, pos, name, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.x') FROM json_each(?)").bind(uid, j(cuentas, c => ({ pos: c.pos, n: c.n, x: c.extra }))),
@@ -534,7 +536,7 @@ async function marcarAsistente(db, uid, req) {
 
 // ------------------------------------------------------------------ años (cada año es un «libro» de la persona)
 const MAX_ANIOS = 15;
-const TABLAS_LIBRO = ['cats', 'cuentas', 'metas', 'cat_plan', 'meta_plan', 'ocio_plan', 'fijos', 'ingresos', 'movs'];
+const TABLAS_LIBRO = ['cats', 'cuentas', 'metas', 'cat_plan', 'meta_plan', 'ocio_plan', 'fijos', 'ingresos', 'movs', 'cuotas'];
 
 export async function listarAnios(db, persona) {
   const r = await db.prepare('SELECT id, year, tz FROM libros WHERE user_id = ? ORDER BY year').bind(persona).all();
@@ -588,8 +590,10 @@ async function crearAnio(db, persona, req, ahora) {
   try {
     await db.batch([
       db.prepare('INSERT INTO cats (libro, pos, name, ocio) SELECT ?, pos, name, ocio FROM cats WHERE libro = ?').bind(N, O),
-      db.prepare("INSERT INTO cuentas (libro, pos, name, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.i') FROM json_each(?)")
-        .bind(N, J(Ds.cuentas.map((c, pos) => ({ pos, n: c.n, i: r2(num(saldos.get(c.n))) })).filter(c => c.n))),
+      // tarjetas siempre; deudas y préstamos solo si todavía queda algo por pagar o cobrar
+      db.prepare("INSERT INTO cuentas (libro, pos, name, ini, tipo, cupo, corte, pago, cuota, limite, nota) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), json_extract(value, '$.i'), json_extract(value, '$.t'), json_extract(value, '$.cupo'), json_extract(value, '$.corte'), json_extract(value, '$.pago'), json_extract(value, '$.cuota'), json_extract(value, '$.limite'), json_extract(value, '$.nota') FROM json_each(?)")
+        .bind(N, J(Ds.cuentas.map((c, pos) => ({ pos, n: c.n, i: r2(num(saldos.get(c.n))), t: c.tipo || 'cuenta', cupo: c.cupo, corte: c.corte, pago: c.pago, cuota: c.cuota, limite: c.limite, nota: c.nota }))
+          .filter(c => c.n && (c.t === 'cuenta' || c.t === 'tarjeta' || Math.abs(c.i) >= 0.5)))),
       db.prepare("INSERT INTO metas (libro, pos, name, obj, ini) SELECT ?, json_extract(value, '$.pos'), json_extract(value, '$.n'), NULL, json_extract(value, '$.i') FROM json_each(?)")
         .bind(N, J(Ds.metas.map((m, pos) => ({ pos, n: m.n, i: r2(m.n ? ahorrado(pos) : 0) })).filter(m => m.n))),
       db.prepare('INSERT INTO cat_plan (libro, mes, pos, valor) SELECT ?, mes, pos, valor FROM cat_plan WHERE libro = ?').bind(N, O),
@@ -634,7 +638,10 @@ export function exportar(D) {
   }
   return {
     version: 1, year: D.st.year, inicio: MESES[D.st.inicio - 1], asistente: D.st.asistente,
-    cats: D.cats.map(c => ({ n: c.n, ocio: !!c.ocio })), cuentas: D.cuentas.map(c => ({ n: c.n, ini: c.ini || 0 })),
+    cats: D.cats.map(c => ({ n: c.n, ocio: !!c.ocio })), cuentas: D.cuentas.map(c => (c.n && esEsp(c)
+      ? { n: c.n, ini: c.ini || 0, tipo: c.tipo, cupo: c.cupo, corte: c.corte, pago: c.pago, cuota: c.cuota, limite: c.limite, nota: c.nota }
+      : { n: c.n, ini: c.ini || 0 })),
+    cuotas: (D.cuotas || []).map(x => ({ id: x.cid, tarjeta: x.tarjeta, c: x.concepto, capital: x.capital, n: x.n, cuota: x.cuota, interes: x.interes, f: x.fecha })),
     metas: D.metas.map(m => ({ n: m.n, obj: m.obj === undefined ? null : m.obj, ini: m.ini || 0 })), meses
   };
 }
@@ -649,7 +656,7 @@ export async function importar(db, persona, data) {
     if (!Array.isArray(arr) || arr.length > largo) fallo('Lista de ' + et + ' no válida');
     return arr.map((x, pos) => ({ pos, n: limpiarTexto(x && x.n, 40), x })).filter(x => x.n);
   };
-  const cats = listas(data.cats, MAXN.cats, 'categorías'), cuentas = listas(data.cuentas, MAXN.cuentas, 'cuentas'), metas = listas(data.metas, MAXN.metas, 'metas');
+  const cats = listas(data.cats, MAXN.cats, 'categorías'), cuentas = listas(data.cuentas, MAXN.cuentas + MAXN.especiales, 'cuentas'), metas = listas(data.metas, MAXN.metas, 'metas');
   if (!cats.length) fallo('Debe haber al menos una categoría');
   const posCat = n => { const i = cats.find(c => c.n === n); return i ? i.pos : -1; };
   const posMeta = n => { const i = metas.find(c => c.n === n); return i ? i.pos : -1; };
@@ -674,29 +681,217 @@ export async function importar(db, persona, data) {
       movs.push({ cid, mes: k, c: limpiarTexto(x.c, 80) || txt(x.cat), v: num(Number(x.v)), cat: txt(x.cat), f, cuenta: txt(x.cuenta), tipo: x.tipo === 'Transferencia' ? 'Transferencia' : 'Gasto', destino: txt(x.destino), ahorro: ah });
     });
   });
+  const TIPOS = ['tarjeta', 'deuda', 'cobrar'];
+  const cuentasOk = cuentas.map(c => {
+    const t = c.pos >= MAXN.cuentas && TIPOS.indexOf(c.x.tipo) >= 0 ? c.x.tipo : 'cuenta';
+    if (c.pos >= MAXN.cuentas && t === 'cuenta') fallo('Cuenta especial no válida: ' + c.n);
+    const e = t === 'cuenta' ? {} : c.x;
+    return { pos: c.pos, n: c.n, i: num(Number(c.x.ini)), t, cupo: nf(e.cupo), corte: nf(e.corte), pago: nf(e.pago), cuota: nf(e.cuota), limite: t === 'cuenta' ? null : (txt(e.limite) || null), nota: t === 'cuenta' ? null : (limpiarTexto(e.nota, 120) || null) };
+  });
+  const cuotas = (Array.isArray(data.cuotas) ? data.cuotas : []).slice(0, 200).map(x => ({ tarjeta: txt(x.tarjeta), c: limpiarTexto(x.c, 80), capital: num(Number(x.capital)), n: Math.max(1, Math.round(num(Number(x.n)))), cuota: num(Number(x.cuota)), interes: num(Number(x.interes)), f: txt(x.f), cid: limpiarTexto(String(x.id || ''), 40) }))
+    .filter(x => cuentasOk.some(c => c.n === x.tarjeta && c.t === 'tarjeta') && /^\d{4}-\d{2}-\d{2}$/.test(x.f));
   const inicio = MESES.indexOf(txt(data.inicio)) + 1 || 1;
   const J = JSON.stringify;
   const ins = (tabla, cols, valores) => db.prepare(
     'INSERT INTO ' + tabla + ' (libro, ' + cols.map(c => c[0]).join(', ') + ") SELECT ?, " + cols.map(c => "json_extract(value, '$." + c[1] + "')").join(', ') + ' FROM json_each(?)').bind(uid, J(valores));
   await db.batch([
-    ...['cats', 'cuentas', 'metas', 'cat_plan', 'meta_plan', 'ocio_plan', 'fijos', 'ingresos', 'movs'].map(t => db.prepare('DELETE FROM ' + t + ' WHERE libro = ?').bind(uid)),
+    ...TABLAS_LIBRO.map(t => db.prepare('DELETE FROM ' + t + ' WHERE libro = ?').bind(uid)),
     db.prepare('UPDATE libros SET inicio = ?, asistente = ? WHERE id = ?').bind(inicio, ['hecho', 'omitido', 'pendiente'].indexOf(data.asistente) >= 0 ? data.asistente : 'hecho', uid),
     ins('cats', [['pos', 'pos'], ['name', 'n'], ['ocio', 'o']], cats.map(c => ({ pos: c.pos, n: c.n, o: c.x.ocio ? 1 : 0 }))),
-    ins('cuentas', [['pos', 'pos'], ['name', 'n'], ['ini', 'i']], cuentas.map(c => ({ pos: c.pos, n: c.n, i: num(Number(c.x.ini)) }))),
+    ins('cuentas', [['pos', 'pos'], ['name', 'n'], ['ini', 'i'], ['tipo', 't'], ['cupo', 'cupo'], ['corte', 'corte'], ['pago', 'pago'], ['cuota', 'cuota'], ['limite', 'limite'], ['nota', 'nota']], cuentasOk),
     ins('metas', [['pos', 'pos'], ['name', 'n'], ['obj', 'o'], ['ini', 'i']], metas.map(c => ({ pos: c.pos, n: c.n, o: nf(c.x.obj), i: num(Number(c.x.ini)) }))),
     ins('cat_plan', [['mes', 'mes'], ['pos', 'pos'], ['valor', 'valor']], catPlan),
     ins('meta_plan', [['mes', 'mes'], ['pos', 'pos'], ['plan', 'plan'], ['real', 'real'], ['cuenta', 'cuenta']], metaPlan),
     ins('ocio_plan', [['mes', 'mes'], ['monto', 'monto']], ocio),
     ins('fijos', [['mes', 'mes'], ['concepto', 'c'], ['p', 'p'], ['cat', 'cat'], ['dia', 'dia'], ['estado', 'estado'], ['real', 'real'], ['cuenta', 'cuenta']], fijos),
     ins('ingresos', [['mes', 'mes'], ['concepto', 'c'], ['p', 'p'], ['real', 'real'], ['cuenta', 'cuenta']], ingresos),
+    ins('cuotas', [['tarjeta', 'tarjeta'], ['concepto', 'c'], ['capital', 'capital'], ['n', 'n'], ['cuota', 'cuota'], ['interes', 'interes'], ['fecha', 'f'], ['cid', 'cid']], cuotas),
     ins('movs', [['cid', 'cid'], ['mes', 'mes'], ['concepto', 'c'], ['valor', 'v'], ['cat', 'cat'], ['fecha', 'f'], ['cuenta', 'cuenta'], ['tipo', 'tipo'], ['destino', 'destino'], ['ahorro', 'ahorro']], movs)
   ]);
   return { ok: true, year, movimientos: movs.length, fijos: fijos.length, ingresos: ingresos.length };
 }
 
+
+// ------------------------------------------------------------------ tarjetas de crédito, deudas y préstamos
+// Son cuentas especiales (posiciones 10 a 29): una compra con tarjeta es un gasto de esa cuenta (su saldo baja y queda negativo),
+// pagar la tarjeta o abonar a una deuda es una transferencia desde una cuenta tuya. Así los saldos siempre cuadran.
+const optNum = (v, etiqueta, min) => {
+  if (v === null || v === undefined || v === '') return null;
+  const x = Number(v);
+  if (!isFinite(x) || x < (min || 0) || x > 1e12) fallo(etiqueta + ' no válido');
+  return x;
+};
+const optDia = v => {
+  if (v === null || v === undefined || v === '') return null;
+  const x = Number(v);
+  if (!(x >= 1 && x <= 31) || x !== Math.floor(x)) fallo('El día debe estar entre 1 y 31');
+  return x;
+};
+const cuentaEnUso = async (db, uid, n) => {
+  const r = await db.prepare("SELECT (SELECT COUNT(*) FROM movs WHERE libro = ?1 AND (cuenta = ?2 OR destino = ?2)) + (SELECT COUNT(*) FROM fijos WHERE libro = ?1 AND cuenta = ?2) + (SELECT COUNT(*) FROM ingresos WHERE libro = ?1 AND cuenta = ?2) + (SELECT COUNT(*) FROM meta_plan WHERE libro = ?1 AND cuenta = ?2) + (SELECT COUNT(*) FROM cuotas WHERE libro = ?1 AND tarjeta = ?2) AS n").bind(uid, n).first();
+  return r.n > 0;
+};
+const posEsp = (D, pos, tipos) => {
+  const p = Number(pos), c = D.cuentas[p];
+  if (!(p >= MAXN.cuentas) || !c || !c.n || tipos.indexOf(c.tipo) < 0) fallo('No existe');
+  return p;
+};
+function nombreNuevo(D, n, salvoPos) {
+  if (!n) fallo('Escribe un nombre');
+  D.cuentas.forEach((c, i) => { if (c.n && i !== salvoPos && mismoNombre(c.n, n)) fallo('Ya hay una cuenta, tarjeta o deuda llamada «' + n + '»'); });
+}
+function posLibreEsp(D) {
+  for (let i = MAXN.cuentas; i < MAXN.cuentas + MAXN.especiales; i++) if (!D.cuentas[i] || !D.cuentas[i].n) return i;
+  return fallo('Llegaste al máximo de ' + MAXN.especiales + ' entre tarjetas y deudas. Borra alguna que ya no uses.');
+}
+const J0 = JSON.stringify;
+
+// transferencia interna (no cuenta como gasto): devuelve la sentencia lista para el lote o null si ya existía
+async function sqlTransferencia(db, uid, D, o) {
+  const m = validarMovimiento({ valor: o.valor, categoria: nombresCats(D)[0], tipo: 'Transferencia', cuenta: o.origen, destino: o.destino, fecha: o.fecha, concepto: o.concepto }, D);
+  const id = limpiarTexto(o.id, 40);
+  if (!id) fallo('Falta el identificador del movimiento');
+  const dup = await db.prepare('SELECT id, mes FROM movs WHERE libro = ? AND cid = ?').bind(uid, id).first();
+  if (dup) return { dup };
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM movs WHERE libro = ? AND mes = ?').bind(uid, m.p.mes).first();
+  if (n.n >= MAX_MOVS) fallo('En ' + MESES[m.p.mes - 1] + ' ya hay ' + MAX_MOVS + ' movimientos, que es el máximo');
+  return { mes: MESES[m.p.mes - 1], stmt: db.prepare(
+    'INSERT INTO movs (libro, cid, mes, concepto, valor, cat, fecha, cuenta, tipo, destino, ahorro) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)')
+    .bind(uid, id, m.p.mes, m.concepto, m.valor, m.cat, m.p.iso, m.cuenta, 'Transferencia', m.destino) };
+}
+
+async function guardarTarjeta(db, uid, req, D) {
+  const n = limpiarTexto(req.nombre, 40);
+  const cupo = optNum(req.cupo, 'El cupo', 0), corte = optDia(req.corte), pago = optDia(req.pago);
+  if (req.pos !== undefined && req.pos !== null && req.pos !== '') {
+    const pos = posEsp(D, req.pos, ['tarjeta']);
+    nombreNuevo(D, n, pos);
+    if (n !== D.cuentas[pos].n && await cuentaEnUso(db, uid, D.cuentas[pos].n)) fallo('Esta tarjeta ya tiene movimientos y no se puede renombrar');
+    await db.prepare('UPDATE cuentas SET name = ?, cupo = ?, corte = ?, pago = ? WHERE libro = ? AND pos = ?').bind(n, cupo, corte, pago, uid, pos).run();
+    return { ok: true, pos };
+  }
+  nombreNuevo(D, n, -1);
+  const pos = posLibreEsp(D);
+  const deuda = optNum(req.deuda, 'La deuda inicial', 0) || 0;
+  await db.prepare("INSERT INTO cuentas (libro, pos, name, ini, tipo, cupo, corte, pago) VALUES (?, ?, ?, ?, 'tarjeta', ?, ?, ?)").bind(uid, pos, n, -deuda, cupo, corte, pago).run();
+  return { ok: true, pos };
+}
+
+async function guardarDeuda(db, uid, req, D) {
+  const n = limpiarTexto(req.nombre, 40);
+  const cuota = optNum(req.cuota, 'La cuota', 0), nota = limpiarTexto(req.nota, 120) || null;
+  const limite = txt(req.limite) ? fechaPartes(req.limite).iso : null;
+  if (req.pos !== undefined && req.pos !== null && req.pos !== '') {
+    const pos = posEsp(D, req.pos, ['deuda', 'cobrar']);
+    nombreNuevo(D, n, pos);
+    if (n !== D.cuentas[pos].n && await cuentaEnUso(db, uid, D.cuentas[pos].n)) fallo('Ya tiene movimientos y no se puede renombrar');
+    await db.prepare('UPDATE cuentas SET name = ?, cuota = ?, limite = ?, nota = ? WHERE libro = ? AND pos = ?').bind(n, cuota, limite, nota, uid, pos).run();
+    return { ok: true, pos };
+  }
+  const tipo = txt(req.tipo);
+  if (tipo !== 'deuda' && tipo !== 'cobrar') fallo('Indica si es una deuda tuya o un dinero que te deben');
+  nombreNuevo(D, n, -1);
+  const pos = posLibreEsp(D);
+  const monto = Number(req.monto);
+  if (!isFinite(monto) || monto <= 0 || monto > 1e12) fallo('El monto debe ser mayor que 0');
+  const cuenta = txt(req.cuenta);
+  const stmts = [];
+  let ini = 0, mes = null;
+  if (cuenta === '') ini = tipo === 'deuda' ? -monto : monto;           // ya existía antes: arranca con ese saldo
+  D.cuentas[pos] = { n, ini, tipo };                                       // para poder validar la transferencia
+  if (cuenta !== '') {
+    if (esEsp(D.cuentas.find(c => c.n === cuenta))) fallo('Elige una cuenta tuya, no una tarjeta o deuda');
+    const t = await sqlTransferencia(db, uid, D, tipo === 'deuda'
+      ? { id: req.id, fecha: req.fecha, valor: monto, origen: n, destino: cuenta, concepto: 'Préstamo recibido: ' + n }
+      : { id: req.id, fecha: req.fecha, valor: monto, origen: cuenta, destino: n, concepto: 'Préstamo a ' + n });
+    if (t.dup) return { ok: true, duplicado: true, pos };
+    stmts.push(t.stmt); mes = t.mes;
+  }
+  await db.batch([db.prepare('INSERT INTO cuentas (libro, pos, name, ini, tipo, cuota, limite, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(uid, pos, n, ini, tipo, cuota, limite, nota), ...stmts]);
+  return { ok: true, pos, mes };
+}
+
+// pagar la tarjeta, abonar a una deuda o cobrar un abono
+async function abonarCredito(db, uid, req) {
+  const D = await cargarTodo(db, uid);
+  const pos = posEsp(D, req.pos, ['tarjeta', 'deuda', 'cobrar']);
+  const e = D.cuentas[pos];
+  const monto = Number(req.monto);
+  if (!isFinite(monto) || monto <= 0 || monto > 1e12) fallo('El monto debe ser mayor que 0');
+  const cuenta = txt(req.cuenta);
+  const real = D.cuentas.find(c => c.n && c.n === cuenta);
+  if (!real || esEsp(real)) fallo('Elige la cuenta ' + (e.tipo === 'cobrar' ? 'donde te lo pagaron' : 'desde la que pagas'));
+  const saldo = leerCuentas(D).lista.find(x => x.n === e.n).saldo;
+  if (e.tipo === 'deuda' && monto > -saldo + 0.5) fallo('El abono es mayor que lo que debes (' + Math.round(-saldo) + ')');
+  if (e.tipo === 'cobrar' && monto > saldo + 0.5) fallo('El abono es mayor que lo que te deben (' + Math.round(saldo) + ')');
+  const o = e.tipo === 'cobrar'
+    ? { origen: e.n, destino: cuenta, concepto: 'Cobro de ' + e.n }
+    : { origen: cuenta, destino: e.n, concepto: (e.tipo === 'tarjeta' ? 'Pago tarjeta ' : 'Abono a ') + e.n };
+  const t = await sqlTransferencia(db, uid, D, { id: req.id, fecha: req.fecha, valor: monto, ...o });
+  if (t.dup) return { ok: true, duplicado: true };
+  await db.batch([t.stmt]);
+  return { ok: true, mes: t.mes };
+}
+
+async function borrarCredito(db, uid, req, D) {
+  const pos = posEsp(D, req.pos, ['tarjeta', 'deuda', 'cobrar']);
+  const n = D.cuentas[pos].n;
+  if (await cuentaEnUso(db, uid, n)) fallo('«' + n + '» tiene movimientos en este año. Bórralos del historial primero' + (D.cuentas[pos].tipo === 'tarjeta' ? ' (y las compras a cuotas)' : '') + ', o déjala como está: si queda saldada no se copia al año siguiente.');
+  await db.prepare('DELETE FROM cuentas WHERE libro = ? AND pos = ?').bind(uid, pos).run();
+  return { ok: true };
+}
+
+const round2c = x => Math.round((x + Number.EPSILON) * 100) / 100;
+
+// compra a cuotas: registra la compra (y los intereses, si los hay) como gastos de la tarjeta y guarda el plan
+async function comprarEnCuotas(db, uid, req, D) {
+  const tj = D.cuentas.find(c => c.n && c.n === txt(req.tarjeta) && c.tipo === 'tarjeta');
+  if (!tj) fallo('Elige una tarjeta de crédito');
+  const capital = Number(req.capital), n = Number(req.cuotas);
+  if (!isFinite(capital) || capital <= 0 || capital > 1e10) fallo('El valor de la compra debe ser mayor que 0');
+  if (!(n >= 2 && n <= 60) || n !== Math.floor(n)) fallo('Las cuotas deben ser entre 2 y 60');
+  let cuota, interes;
+  if (req.cuota !== undefined && req.cuota !== null && req.cuota !== '') {
+    cuota = Number(req.cuota);
+    if (!isFinite(cuota) || cuota <= 0 || cuota * n < capital - 1) fallo('Con esa cuota no alcanzas a pagar la compra');
+  } else {
+    const r = Number(req.tasa || 0) / 100;
+    if (!isFinite(r) || r < 0 || r > 0.1) fallo('La tasa mensual debe estar entre 0 y 10 %');
+    cuota = round2c(r ? capital * r / (1 - Math.pow(1 + r, -n)) : capital / n);
+  }
+  interes = Math.max(0, round2c(cuota * n - capital));
+  if (interes < 0.5) interes = 0;
+  const id = limpiarTexto(req.id, 36);
+  if (!id) fallo('Falta el identificador de la compra');
+  const concepto = limpiarTexto(req.concepto, 60) || 'Compra a cuotas';
+  const compra = validarMovimiento({ valor: capital, categoria: req.categoria, tipo: 'Gasto', cuenta: tj.n, fecha: req.fecha, concepto: concepto + ' (' + n + ' cuotas)' }, D);
+  const catInt = nombresCats(D).indexOf(txt(req.catInteres)) >= 0 ? txt(req.catInteres) : compra.cat;
+  const dup = await db.prepare('SELECT id, mes FROM movs WHERE libro = ? AND cid = ?').bind(uid, id).first();
+  if (dup) return { ok: true, duplicado: true };
+  const cnt = await db.prepare('SELECT COUNT(*) AS n FROM movs WHERE libro = ? AND mes = ?').bind(uid, compra.p.mes).first();
+  if (cnt.n + (interes ? 2 : 1) > MAX_MOVS) fallo('En ' + MESES[compra.p.mes - 1] + ' ya hay demasiados movimientos');
+  const ins = (cid, c, v, cat) => db.prepare('INSERT INTO movs (libro, cid, mes, concepto, valor, cat, fecha, cuenta, tipo, destino, ahorro) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)')
+    .bind(uid, cid, compra.p.mes, c, v, cat, compra.p.iso, tj.n, 'Gasto', '');
+  const stmts = [ins(id, compra.concepto, capital, compra.cat)];
+  if (interes) stmts.push(ins(id + '-i', limpiarTexto('Intereses: ' + concepto, 80), interes, catInt));
+  stmts.push(db.prepare('INSERT INTO cuotas (libro, tarjeta, concepto, capital, n, cuota, interes, fecha, cid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(uid, tj.n, concepto, capital, n, cuota, interes, compra.p.iso, id));
+  await db.batch(stmts);
+  return { ok: true, mes: MESES[compra.p.mes - 1], cuota, interes, total: capital + interes };
+}
+
+// borra un plan de cuotas (puede ser de un año anterior); con conMovs también borra los gastos que registró
+async function borrarPlanCuotas(db, persona, req) {
+  const p = await db.prepare('SELECT c.id, c.libro, c.cid FROM cuotas c JOIN libros l ON l.id = c.libro WHERE c.id = ? AND l.user_id = ?').bind(Number(req.id), persona).first();
+  if (!p) fallo('Ese plan de cuotas no existe');
+  const stmts = [db.prepare('DELETE FROM cuotas WHERE id = ?').bind(p.id)];
+  if (req.conMovs) stmts.push(db.prepare('DELETE FROM movs WHERE libro = ? AND cid IN (?, ?)').bind(p.libro, p.cid, p.cid + '-i'));
+  await db.batch(stmts);
+  return { ok: true };
+}
+
 // ------------------------------------------------------------------ despachador
 const ESCRIBEN_CON_LISTAS = new Set(['add', 'update', 'setFixed', 'setIncome', 'addIncome', 'addSaving', 'setOpening', 'addFixed', 'editFixed',
-  'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists']);
+  'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists', 'saveCard', 'saveDebt', 'delCredit', 'addInstallment']);
 
 export async function despachar(env, persona, req, ahora) {
   const db = env.DB;
@@ -707,6 +902,7 @@ export async function despachar(env, persona, req, ahora) {
   if (a === 'newYear') return crearAnio(db, persona, req, ahora);
   if (a === 'delYear') return borrarAnio(db, persona, req);
   if (a === 'import') return importar(db, persona, req.data);
+  if (a === 'delInstallment') return borrarPlanCuotas(db, persona, req);
   // lo demás trabaja sobre un año (libro): el que pide la app, o el actual por defecto
   const uid = await resolverLibro(db, persona, req.year, ahora);
   switch (a) {
@@ -719,6 +915,8 @@ export async function despachar(env, persona, req, ahora) {
     case 'month': { const D = await cargarTodo(db, uid); return { ok: true, month: leerMes(D, mesNum(req.mes)) }; }
     case 'year': { const D = await cargarTodo(db, uid); return { ok: true, year: leerAnio(D, ahora) }; }
     case 'accounts': { const D = await cargarTodo(db, uid); return { ok: true, cuentas: leerCuentas(D) }; }
+    case 'credit': { const D = await cargarTodo(db, uid); return { ok: true, credito: leerCredito(D, await cargarPlanes(db, persona), ahora) }; }
+    case 'payCredit': return abonarCredito(db, uid, req);
     case 'export': { const D = await cargarTodo(db, uid); return { ok: true, data: exportar(D) }; }
     case 'delete': return borrarMovimiento(db, uid, req);
     case 'delFixed': return borrarFijo(db, uid, req);
@@ -752,6 +950,10 @@ export async function despachar(env, persona, req, ahora) {
     case 'fixSaving': return corregirAhorro(db, uid, req, D);
     case 'setPlan': return planPresupuesto(db, uid, req, D);
     case 'setLists': return guardarListas(db, uid, req, D);
+    case 'saveCard': return guardarTarjeta(db, uid, req, D);
+    case 'saveDebt': return guardarDeuda(db, uid, req, D);
+    case 'delCredit': return borrarCredito(db, uid, req, D);
+    case 'addInstallment': return comprarEnCuotas(db, uid, req, D);
     default: fallo('Acción desconocida: ' + a);
   }
 }

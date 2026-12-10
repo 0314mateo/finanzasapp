@@ -22,3 +22,12 @@ cuentas y saldos, metas de ahorro, Ocio con sobrante que pasa al mes siguiente, 
 **Varios años**
 
 Cada año es un «libro» aparte de la persona (tabla `libros`). En la app, el año se cambia desde el menú (el botón con el año). Para crear el siguiente, usa **Crear 2027**: copia las listas, los gastos fijos (como pendientes), los presupuestos y los ingresos esperados; las cuentas arrancan con el saldo con el que cerró el año anterior y las metas siguen acumulando lo ahorrado. No copia movimientos. Excel exporta el año que estás viendo; la copia completa (JSON) incluye todos los años.
+
+**Tarjetas de crédito y deudas** (v22)
+
+La pestaña **Deudas** reúne tres cosas: tus tarjetas (cupo, lo que debes, disponible, próximo corte y pago), lo que debes (con abonos y fecha límite) y lo que te deben. Por dentro son cuentas especiales, así que todo cuadra con los saldos de tus cuentas:
+
+- Una compra con tarjeta es un gasto de la tarjeta (cuenta el día de la compra, en su categoría) y sube lo que debes; **pagar la tarjeta** es una transferencia desde una cuenta tuya y no cuenta como gasto.
+- **Compra a cuotas:** registra la compra completa y, si hay intereses, otro gasto con ellos; guarda el plan (cuota mensual, cuántas faltan). El avance se cuenta por calendario.
+- **Deudas y préstamos:** recibir un préstamo sube la cuenta que elijas, abonar la baja; prestar la baja y cobrar la sube. Nada de eso es ingreso ni gasto.
+- Al crear el año siguiente, las tarjetas y lo que siga pendiente pasan con su saldo; lo saldado se queda en el año anterior. La copia completa y el Excel incluyen tarjetas, deudas y cuotas.

@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '21';
+const APP_VERSION = '22';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -28,6 +28,7 @@ const ICONS = {
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   chev: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   tick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h3"/></svg>',
   wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1.2"/></svg>',
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
   warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></svg>',
@@ -59,6 +60,7 @@ const S = {
   months: {},                             // cache por mes
   year: null,
   cuentas: null,                          // saldos por cuenta
+  credito: null,                          // tarjetas, deudas y lo que me deben
   view: 'registrar',
   mes: null,                              // mes que se está viendo
   queue: store.get('queue', []),
@@ -190,9 +192,9 @@ function toast(msg, bad) {
 }
 const buzz = () => { try { navigator.vibrate?.(12); } catch { /* sin vibración */ } };
 
-const TITULOS = { registrar: 'Registrar', resumen: 'Resumen', fijos: 'Gastos fijos', cuentas: 'Cuentas', anio: 'Año', historial: 'Historial' };
+const TITULOS = { registrar: 'Registrar', resumen: 'Resumen', fijos: 'Gastos fijos', cuentas: 'Cuentas', credito: 'Tarjetas y deudas', anio: 'Año', historial: 'Historial' };
 const TABS = [['registrar', 'Registrar', ICONS.plus], ['resumen', 'Resumen', ICONS.pie], ['fijos', 'Fijos', ICONS.check],
-  ['cuentas', 'Cuentas', ICONS.wallet], ['anio', 'Año', ICONS.chart], ['historial', 'Historial', ICONS.list]];
+  ['cuentas', 'Cuentas', ICONS.wallet], ['credito', 'Deudas', ICONS.card], ['anio', 'Año', ICONS.chart], ['historial', 'Historial', ICONS.list]];
 
 function renderTop() {
   const m = S.mes || nowMes(), yr = S.config?.year || new Date().getFullYear();
@@ -219,7 +221,7 @@ function renderNav() {
   const t = S.navMini ? 'Expandir menú' : 'Contraer menú';
   $('#nav').innerHTML = mesNav() + TABS.map(([k, l, ic]) => `<button data-a="tab" data-k="${k}" class="${S.view === k ? 'on' : ''}" aria-label="${l}" title="${l}">${ic}<span class="lbl">${l}</span></button>`).join('') +
     `<div class="nav-pie"><button class="navtoggle" data-a="navToggle" aria-label="${t}" title="${t}">${ICONS.left}<span class="lbl">Contraer</span></button>
-    <small class="atajos">Atajos: N nuevo · ← → mes · 1-6 secciones</small></div>`;
+    <small class="atajos">Atajos: N nuevo · ← → mes · 1-7 secciones</small></div>`;
 }
 
 function render() {
@@ -230,7 +232,7 @@ function render() {
   const m = S.months[S.mes || nowMes()];
   const scroll = v.scrollTop;
   if (!m || !S.config) { v.innerHTML = '<div class="sk"></div><div class="sk"></div><div class="sk"></div>'; return; }
-  const fn = { registrar: vRegistrar, resumen: vResumen, fijos: vFijos, cuentas: vCuentas, anio: vAnio, historial: vHistorial }[S.view];
+  const fn = { registrar: vRegistrar, resumen: vResumen, fijos: vFijos, cuentas: vCuentas, credito: vCredito, anio: vAnio, historial: vHistorial }[S.view];
   v.innerHTML = fn(m);
   if (S.view === 'registrar') fitAmt($('#amt'));
   if (S.view !== 'registrar') v.scrollTop = scroll;
@@ -300,7 +302,7 @@ function fechaLabel(iso) {
 function vRegistrar(m) {
   const e = S.entry, cats = S.config.categorias, v = Number(e.digits || 0);
   const transf = e.tipo === 'Transferencia', cu = hayCuentas();
-  const opcionesCuenta = (sel, vacio) => `<option value="">${vacio}</option>${S.config.cuentas.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
+  const opcionesCuenta = (sel, vacio, lista) => `<option value="">${vacio}</option>${(lista || ctasGasto()).map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
   return `<div class="reg"><div class="reg-form">
   <label class="amount"><span class="cur num ${v ? '' : 'empty'}"><small>$</small><input id="amt" class="amt num" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" placeholder="0" aria-label="Monto" value="${v ? v.toLocaleString('es-CO') : ''}"></span><small class="hint">Toca el monto para escribirlo</small></label>
   <div class="seg"><button data-a="tipo" data-k="Gasto" class="${!transf ? 'on' : ''}">Gasto</button>
@@ -309,8 +311,8 @@ function vRegistrar(m) {
     `<div class="chips">${cats.map(c => `<button class="chip ${e.cat === c.n ? 'on' : ''}" style="--c:${catColor(c.n)}" data-a="cat" data-k="${esc(c.n)}"><i class="dot" style="background:${catColor(c.n)}"></i><span>${esc(c.n)}</span></button>`).join('')}</div>`}
   <div class="opts">
     <label class="sel"><small>Fecha</small><b>${fechaLabel(e.fecha)}</b><input type="date" data-a="fecha" value="${e.fecha}" max="${S.config.year}-12-31" min="${S.config.year}-01-01"></label>
-    ${transf && cu ? `<label class="sel"><small>De</small><b>${esc(e.cuenta || 'Elegir')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Elegir…')}</select></label>
-    <label class="sel"><small>A</small><b>${esc(e.destino || 'Elegir')}</b><select data-a="destino">${opcionesCuenta(e.destino, 'Elegir…')}</select></label>` :
+    ${transf && cu ? `<label class="sel"><small>De</small><b>${esc(e.cuenta || 'Elegir')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Elegir…', ctasTodas())}</select></label>
+    <label class="sel"><small>A</small><b>${esc(e.destino || 'Elegir')}</b><select data-a="destino">${opcionesCuenta(e.destino, 'Elegir…', ctasTodas())}</select></label>` :
     `<label class="sel"><small>Cuenta</small><b>${esc(e.cuenta || 'Sin cuenta')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Sin cuenta')}</select></label>
     <label class="sel"><small>Mes</small><b>${MESES[Number(e.fecha.slice(5, 7)) - 1]}</b></label>
     ${metasLista().length ? `<label class="sel" style="grid-column:1/-1"><small>Pagar con</small><b>${e.ahorro !== '' && e.ahorro !== undefined && metasLista().find(z => z.i === Number(e.ahorro)) ? 'Ahorro: ' + esc(metasLista().find(z => z.i === Number(e.ahorro)).n) : 'Mi ingreso del mes'}</b><select data-a="ahorro"><option value="">Mi ingreso del mes</option>${metasLista().map(z => `<option value="${z.i}" ${String(z.i) === String(e.ahorro) ? 'selected' : ''}>Ahorro: ${esc(z.n)}</option>`).join('')}</select></label>` : ''}`}
@@ -327,9 +329,11 @@ function puedeGuardar() {
   const e = S.entry, v = Number(e.digits || 0), transf = e.tipo === 'Transferencia';
   return v > 0 && (transf ? (!hayCuentas() || (e.cuenta && e.destino && e.cuenta !== e.destino)) : !!e.cat);
 }
-const hayCuentas = () => !!S.config?.cuentasListas && S.config.cuentas.length >= 2;
-const cuentaField = (id, val, label) => S.config?.cuentasListas && S.config.cuentas.length
-  ? `<label>${label}</label><select class="field" id="${id}"><option value="">Sin cuenta</option>${S.config.cuentas.map(c => `<option ${c === val ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : '';
+const ctasGasto = () => S.config?.cuentasGasto || S.config?.cuentas || [];      // para pagar: cuentas y tarjetas
+const ctasTodas = () => S.config?.cuentasTodas || S.config?.cuentas || [];      // para mover plata entre cuentas
+const hayCuentas = () => !!S.config?.cuentasListas && ctasTodas().length >= 2;
+const cuentaField = (id, val, label, lista) => S.config?.cuentasListas && (lista || S.config.cuentas).length
+  ? `<label>${label}</label><select class="field" id="${id}"><option value="">Sin cuenta</option>${(lista || S.config.cuentas).map(c => `<option ${c === val ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : '';
 const cuentaVal = id => (S.config?.cuentasListas && $('#' + id)) ? $('#' + id).value : undefined;
 
 function flashOk() {
@@ -447,11 +451,16 @@ function vCuentas() {
   if (c.error) return `<div class="empty">No se pudieron leer los saldos.<br><button class="pill" data-a="recargarCuentas" style="margin-top:10px">Reintentar</button></div>`;
   if (!c.lista.length) return '<div class="empty">Aún no hay cuentas.<br>Agrégalas en <b>Ajustes → Asistente de configuración</b>.</div>';
   const entro = a => a.ing + a.rec, salio = a => a.gas + a.fij + a.aho + a.env;
-  const enCuentas = c.lista.reduce((t, a) => t + a.saldo, 0);
+  const propias = c.lista.filter(a => !a.tipo || a.tipo === 'cuenta'), otras = c.lista.filter(a => a.tipo && a.tipo !== 'cuenta');
+  const enCuentas = propias.reduce((t, a) => t + a.saldo, 0), total = enCuentas + c.sin.saldo;
+  const tarj = otras.filter(a => a.tipo === 'tarjeta').reduce((t, a) => t + a.saldo, 0), deu = otras.filter(a => a.tipo === 'deuda').reduce((t, a) => t + a.saldo, 0), cob = otras.filter(a => a.tipo === 'cobrar').reduce((t, a) => t + a.saldo, 0);
   return `
-  <div class="card hero"><div class="lbl">Saldo total</div><div class="big num ${c.total.saldo < 0 ? 'neg' : ''}">${money(c.total.saldo)}</div>
+  <div class="card hero"><div class="lbl">Saldo total</div><div class="big num ${total < 0 ? 'neg' : ''}">${money(total)}</div>
     <div class="sub"><span>En tus cuentas <b class="num">${money(enCuentas)}</b></span>${Math.abs(c.sin.saldo) > 0.5 ? `<span>Sin cuenta <b class="num">${money(c.sin.saldo)}</b></span>` : ''}</div></div>
-  ${c.lista.map(a => `<button class="card" style="width:100%;text-align:left;display:block" data-a="cuentaDet" data-n="${esc(a.n)}">
+  ${otras.length ? `<button class="card" style="width:100%;text-align:left;display:block" data-a="tab" data-k="credito"><div class="row between"><b>Tarjetas y deudas</b><span class="small muted">Ver →</span></div>
+    <div class="row between small muted wrapx" style="margin-top:8px"><span>Tarjetas <b class="num neg">${money(tarj)}</b></span><span>Deudas <b class="num neg">${money(deu)}</b></span><span>Te deben <b class="num pos">${money(cob)}</b></span></div>
+    <div class="row between" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="muted">Patrimonio neto</span><b class="num ${c.total.saldo < 0 ? 'neg' : ''}">${money(c.total.saldo)}</b></div></button>` : ''}
+  ${propias.map(a => `<button class="card" style="width:100%;text-align:left;display:block" data-a="cuentaDet" data-n="${esc(a.n)}">
       <div class="row between"><b style="font-size:16px">${esc(a.n)}</b><span class="num ${a.saldo < 0 ? 'neg' : ''}" style="font-size:20px;font-weight:700">${money(a.saldo)}</span></div>
       <div class="row between small muted" style="margin-top:8px"><span>Inicial <b class="num" style="color:var(--tx)">${short(a.ini)}</b></span><span>Entró <b class="num pos">+${short(entro(a))}</b></span><span>Salió <b class="num neg">−${short(salio(a))}</b></span></div></button>`).join('')}
   ${Math.abs(c.sin.ing) + Math.abs(c.sin.gas) + Math.abs(c.sin.fij) + Math.abs(c.sin.aho) > 0.5 ? `<div class="card small muted">Hay movimientos sin cuenta asignada: entró ${money(c.sin.ing)} · salió ${money(c.sin.gas + c.sin.fij + c.sin.aho)}. Asígnales cuenta desde el Historial para que los saldos sean exactos.</div>` : ''}
@@ -562,7 +571,7 @@ async function cambiarAnio(y) {
   closeSheet();
   if (Number(y) === S.config?.year) return;
   S.anio = Number(y); store.set('anio', S.anio);
-  S.months = {}; S.year = null; S.cuentas = null; S.mes = null; S.config = null;
+  S.months = {}; S.year = null; S.cuentas = null; S.credito = null; S.mes = null; S.config = null;
   await loadAll(true);
   if (S.config) S.entry.fecha = fechaParaMes(MESES.indexOf(S.mes));
   render();
@@ -596,7 +605,7 @@ function sheetFijo(row) {
     ${pagado ? `${f.cuenta ? `<div class="small muted" style="margin-top:10px">Pagado desde <b style="color:var(--tx)">${esc(f.cuenta)}</b></div>` : ''}<div style="height:18px"></div><button class="btn sec" data-a="fijoSet" data-row="${f.row}" data-e="Pendiente">Marcar como pendiente</button>` :
       `<label>Valor pagado</label><input class="field num" id="f-real" type="number" inputmode="numeric" value="${f.p}">
       <div class="small dim" style="margin-top:6px">Si pagaste otro valor, cámbialo. Se cuenta como gasto del mes.</div>
-      ${cuentaField('f-cu', f.cuenta || S.entry.cuenta, 'Pagado desde la cuenta')}
+      ${cuentaField('f-cu', f.cuenta || S.entry.cuenta, 'Pagado desde la cuenta', ctasGasto())}
       <div style="height:16px"></div><button class="btn" data-a="fijoSet" data-row="${f.row}" data-e="Pagado">Marcar como pagado</button>`}
     <div style="height:10px"></div><button class="btn sec" data-a="fijoEditar" data-row="${f.row}">Editar este gasto fijo</button>`);
 }
@@ -610,7 +619,7 @@ function sheetFijoForm(f) {
     <div class="grid2"><div><label>Valor mensual</label><input class="field num" id="x-p" type="number" inputmode="numeric" value="${x.p}" placeholder="0"></div>
     <div><label>Día de pago</label><input class="field num" id="x-d" type="number" inputmode="numeric" min="1" max="31" value="${x.dia || ''}" placeholder="1–31"></div></div>
     <label>Categoría</label><select class="field" id="x-cat">${cfg.categorias.map(c => `<option ${c.n === x.cat ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select>
-    ${cuentaField('x-cu', x.cuenta || S.entry.cuenta, 'Se paga desde la cuenta')}
+    ${cuentaField('x-cu', x.cuenta || S.entry.cuenta, 'Se paga desde la cuenta', ctasGasto())}
     <label>${nuevo ? 'Aplicar a' : 'Aplicar el cambio a'}</label>
     <select class="field" id="x-al"><option value="siguientes">Este mes y los siguientes</option><option value="todos">Todo el año</option><option value="este">Solo este mes</option></select>
     <div class="small dim" style="margin-top:6px">${nuevo ? 'Se agrega como pendiente en cada mes elegido.' : 'En los otros meses se busca el gasto por su nombre. Los ya pagados conservan su pago.'}</div>
@@ -705,9 +714,9 @@ function sheetEditar(row) {
     <label>Valor</label><input class="field num" id="e-v" type="number" inputmode="numeric" value="${x.v}">
     <div class="grid2"><div><label>Categoría</label><select class="field" id="e-cat">${cfg.categorias.map(c => `<option ${c.n === x.cat ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select></div>
     <div><label>Fecha</label><input class="field" id="e-f" type="date" value="${x.f}"></div>
-    <div><label>Cuenta${cfg.cuentasListas ? ' / origen' : ''}</label><select class="field" id="e-cu"><option value="">Sin cuenta</option>${cfg.cuentas.map(c => `<option ${c === x.cuenta ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+    <div><label>Cuenta${cfg.cuentasListas ? ' / origen' : ''}</label><select class="field" id="e-cu"><option value="">Sin cuenta</option>${ctasTodas().map(c => `<option ${c === x.cuenta ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
     <div><label>Tipo</label><select class="field" id="e-t">${cfg.tipos.map(c => `<option ${c === x.tipo ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div></div>
-    ${cfg.cuentasListas ? `<div id="e-dw" style="${x.tipo === 'Transferencia' ? '' : 'display:none'}"><label>Cuenta destino (la que recibe)</label><select class="field" id="e-d"><option value="">Elegir…</option>${cfg.cuentas.map(c => `<option ${c === x.destino ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
+    ${cfg.cuentasListas ? `<div id="e-dw" style="${x.tipo === 'Transferencia' ? '' : 'display:none'}"><label>Cuenta destino (la que recibe)</label><select class="field" id="e-d"><option value="">Elegir…</option>${ctasTodas().map(c => `<option ${c === x.destino ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
     <div style="height:18px"></div><button class="btn" data-a="editSave" data-row="${x.row}">Guardar cambios</button>
     <div style="height:10px"></div><button class="btn danger" data-a="editDel" data-row="${x.row}">Eliminar movimiento</button>`);
 }
@@ -730,11 +739,11 @@ document.addEventListener('click', async ev => {
     case 'anioBorrarYa': borrarAnioActual(); break;
     case 'navToggle': S.navMini = !S.navMini; store.set('navmini', S.navMini); render(); break;
     case 'hsort': { const dir = S.hist.col === k ? -S.hist.dir : (k === 'v' || k === 'f' ? -1 : 1); S.hist.col = k; S.hist.dir = dir; refrescarTabla(); break; }
-    case 'tab': S.view = k; $('#view').scrollTop = 0; if (k === 'cuentas') S.cuentas = null; render(); if (k === 'anio') loadYear(); break;
+    case 'tab': S.view = k; $('#view').scrollTop = 0; if (k === 'cuentas') S.cuentas = null; if (k === 'credito') S.credito = null; render(); if (k === 'anio') loadYear(); break;
     case 'recargar': await loadAll(true); break;
-    case 'recargarCuentas': S.cuentas = null; render(); break;
+    case 'recargarCuentas': S.cuentas = null; S.credito = null; render(); break;
     case 'cuentaDet': sheetCuenta(el.dataset.n); break;
-    case 'saldoSave': try { await api('setOpening', { cuenta: el.dataset.n, valor: Number($('#m-v').value) }); closeSheet(); toast('Saldo inicial guardado ✓'); S.cuentas = null; loadCuentas(); } catch (e) { toast(e.message, true); } break;
+    case 'saldoSave': try { await api('setOpening', { cuenta: el.dataset.n, valor: Number($('#m-v').value) }); closeSheet(); toast('Saldo inicial guardado ✓'); S.cuentas = null; S.credito = null; loadCuentas(); } catch (e) { toast(e.message, true); } break;
     case 'prev': case 'next': { const i = MESES.indexOf(S.mes || nowMes()) + (a === 'next' ? 1 : -1); if (i >= 0 && i < 12) { S.entry.fecha = fechaParaMes(i); loadMonth(MESES[i]); } break; }
     case 'settings': sheetSettings(); break;
     case 'closeSheet': closeSheet(); break;
@@ -894,9 +903,9 @@ document.addEventListener('keydown', ev => {
   const t = ev.target, escribiendo = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   if (escribiendo || !S.cfg || !S.config || S.wz?.on || $('#sheet-root .sheet')) return;
   const k = ev.key.toLowerCase();
-  const tabs = ['registrar', 'resumen', 'fijos', 'cuentas', 'anio', 'historial'];
+  const tabs = ['registrar', 'resumen', 'fijos', 'cuentas', 'credito', 'anio', 'historial'];
   if (k === 'n') { ev.preventDefault(); $('#nav [data-k=registrar]')?.click(); $('#amt')?.focus(); }
-  else if (/^[1-6]$/.test(k)) $(`#nav [data-k=${tabs[Number(k) - 1]}]`)?.click();
+  else if (/^[1-7]$/.test(k)) $(`#nav [data-k=${tabs[Number(k) - 1]}]`)?.click();
   else if (k === 'arrowleft' || k === 'arrowright') { const i = MESES.indexOf(S.mes || nowMes()) + (k === 'arrowright' ? 1 : -1); if (i >= 0 && i < 12) { S.entry.fecha = fechaParaMes(i); loadMonth(MESES[i]); } }
 });
 document.addEventListener('change', ev => {
@@ -949,6 +958,7 @@ function demoApi(action, d) {
         case 'fixSaving': { const g = m.ahorro.find(z => z.row === d.row); m.kpi.ahorro += d.real - g.r; g.r = d.real; return res({ ok: true }); }
         case 'addIncome': m.ingresos.push({ row: 30, c: d.concepto, p: 0, r: d.real }); m.kpi.ingReal += d.real; return res({ ok: true });
         case 'accounts': return res({ ok: true, cuentas: DEMO.cuentas });
+        case 'credit': return res({ ok: true, credito: DEMO_CREDITO() });
         case 'backupStatus': case 'backupNow': case 'backupOn': case 'backupOff': { DEMO.copias = DEMO.copias || { permisos: true, activa: true, ultima: new Date(Date.now() - 9 * 864e5).toISOString(), total: 3, carpeta: '', conservar: 12 };
           if (action === 'backupNow') { DEMO.copias.ultima = new Date().toISOString(); DEMO.copias.total = Math.min(12, DEMO.copias.total + 1); } if (action === 'backupOn') DEMO.copias.activa = true; if (action === 'backupOff') DEMO.copias.activa = false;
           return res({ ok: true, copias: DEMO.copias }); }

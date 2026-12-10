@@ -22,7 +22,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Pruebas del servidor
-        run: node --test backend/test/api.test.mjs backend/test/anios.test.mjs
+        run: node --test backend/test/api.test.mjs backend/test/anios.test.mjs backend/test/credito.test.mjs
       - name: Actualizar la base de datos y publicar
         uses: cloudflare/wrangler-action@v3
         with:

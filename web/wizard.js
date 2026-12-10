@@ -226,6 +226,6 @@ document.addEventListener('click', async ev => {
     case 'wzOmitir': { try { await api('wizard', { estado: 'omitido' }); } catch { /* se ofrecerá de nuevo */ } S.wz = null; store.del('wz'); S.config = { ...S.config, asistente: 'omitido' }; render(); toast('Puedes abrir el asistente cuando quieras en Ajustes'); break; }
     case 'wzRun': { const err = WZ_PASOS.map(wzValidar).find(Boolean); if (err) { toast(err, true); break; } wzRun(); break; }
     case 'wzVolver': w.run = null; render(); break;
-    case 'wzCerrar': S.wz = null; store.del('wz'); S.months = {}; S.cuentas = null; S.mes = null; await loadAll(true); break;
+    case 'wzCerrar': S.wz = null; store.del('wz'); S.months = {}; S.cuentas = null; S.credito = null; S.mes = null; await loadAll(true); break;
   }
 });
