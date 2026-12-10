@@ -98,7 +98,7 @@ function sheetSettings() {
     <select class="field" id="inicio-pg">${TABS.map(([k, l]) => `<option value="${k}" ${store.get('inicio', 'dashboard') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     <label>Apariencia</label>
     <select class="field" id="tema">${[['auto', 'Automática (según tu dispositivo)'], ['oscuro', 'Oscura'], ['claro', 'Clara']].map(([v, t]) => `<option value="${v}" ${(store.get('tema', 'auto')) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    ${dentro && S.config ? `<div style="height:10px"></div><button class="btn sec" data-a="periodoEditar">Mi mes empieza el día ${diaMes()}</button>
+    ${dentro && S.config ? `<div style="height:10px"></div><button class="btn sec" data-a="periodoEditar">Mi mes empieza el día ${diaMes()}</button>${diaMes() > 1 ? `<div style="height:10px"></div><button class="btn sec" data-a="realinearVer">Acomodar mis datos a mi mes</button>` : ''}
     <div style="height:10px"></div><button class="btn sec" data-a="wzStart">Asistente de configuración</button>` : ''}
     ${dentro ? `<div style="height:10px"></div><button class="btn sec" data-a="ctExcel">Exportar a Excel (${S.config?.year || ''})</button>
     <div style="height:10px"></div><button class="btn sec" data-a="ctJson">Descargar copia completa (todos los años)</button>

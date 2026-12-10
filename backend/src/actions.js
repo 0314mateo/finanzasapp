@@ -542,6 +542,51 @@ async function cambiarDiaMes(db, uid, req) {
   return { ok: true, dia: d };
 }
 
+// Acomodar lo ya registrado al mes personal (p. ej. del 25 al 24):
+//  · cada movimiento pasa al mes que le toca según su fecha (se puede repetir sin problema);
+//  · lo que ya recibiste como ingreso en un mes se pasa al mes siguiente, porque se cobró el día en que ese mes empieza.
+//    Esto se hace una sola vez por año (queda marcado en `alineado`). Con aplicar=false solo muestra qué cambiaría.
+async function realinear(db, uid, req, D) {
+  const dia = D.st.dia || 1;
+  if (dia <= 1) fallo('Primero elige el día en que empieza tu mes');
+  const aplicar = req.aplicar === true;
+  const stmts = [], res = { movs: 0, otroAnio: 0, ingresos: [], conflictos: [], ingresosYaHechos: (D.st.alineado || 1) > 1 };
+  const movs = (await db.prepare('SELECT id, mes, fecha, valor, ahorro FROM movs WHERE libro = ?').bind(uid).all()).results;
+  movs.forEach(m => {
+    const per = periodo(fechaPartes(m.fecha), dia);
+    if (per.y !== D.st.year) { res.otroAnio++; return; }                       // 25–31 de diciembre: pertenece al enero del año siguiente
+    if (per.m === m.mes) return;
+    res.movs++;
+    stmts.push(db.prepare('UPDATE movs SET mes = ? WHERE libro = ? AND id = ?').bind(per.m, uid, m.id));
+    if (m.ahorro !== null && m.ahorro !== undefined) { stmts.push(sqlAporte(db, uid, m.mes, m.ahorro, m.valor)); stmts.push(sqlAporte(db, uid, per.m, m.ahorro, -m.valor)); }
+  });
+  if (!res.ingresosYaHechos) {
+    const filas = (await cargarTodo(db, uid)).ingresos.map(x => ({ ...x }));                              // copia: se va simulando para no chocar entre meses
+    const cuantos = k => filas.filter(x => x.mes === k).length;
+    for (let k = 11; k >= 1; k--) {
+      filas.filter(x => x.mes === k && x.real !== null && x.real !== undefined).forEach(o => {
+        let d = filas.find(x => x.mes === k + 1 && mismoNombre(x.c, o.c));
+        if (d && d.real !== null && d.real !== undefined) { res.conflictos.push({ concepto: o.c, de: MESES[k - 1], a: MESES[k] }); return; }
+        if (!d) {
+          if (cuantos(k + 1) >= MAX_INGRESOS) { res.conflictos.push({ concepto: o.c, de: MESES[k - 1], a: MESES[k] }); return; }
+          stmts.push(db.prepare('INSERT INTO ingresos (libro, mes, concepto, p, real, cuenta) VALUES (?, ?, ?, ?, ?, ?)').bind(uid, k + 1, o.c, o.p, o.real, o.cuenta));
+          filas.push({ mes: k + 1, c: o.c, p: o.p, real: o.real, cuenta: o.cuenta });
+        } else {
+          stmts.push(db.prepare('UPDATE ingresos SET real = ?, cuenta = ? WHERE libro = ? AND id = ?').bind(o.real, o.cuenta, uid, d.id));
+          d.real = o.real; d.cuenta = o.cuenta;
+        }
+        stmts.push(db.prepare("UPDATE ingresos SET real = NULL, cuenta = '' WHERE libro = ? AND id = ?").bind(uid, o.id));
+        res.ingresos.push({ concepto: o.c, de: MESES[k - 1], a: MESES[k], monto: o.real });
+        o.real = null;
+      });
+    }
+    res.ingresos.reverse();
+    stmts.push(db.prepare('UPDATE libros SET alineado = ? WHERE id = ?').bind(dia, uid));
+  }
+  if (aplicar && stmts.length) await db.batch(stmts);
+  return { ok: true, aplicado: aplicar, ...res };
+}
+
 async function marcarAsistente(db, uid, req) {
   if (['hecho', 'omitido', 'pendiente'].indexOf(req.estado) < 0) fallo('Estado no válido');
   await db.prepare('UPDATE libros SET asistente = ? WHERE id = ?').bind(req.estado, uid).run();
@@ -564,7 +609,7 @@ async function libroDeAnio(db, persona, year, crear) {
   if (!crear) fallo('Ese año no existe en tu cuenta');
   if (libros.length >= MAX_ANIOS) fallo('Llegaste al máximo de ' + MAX_ANIOS + ' años');
   const tz = libros.length ? libros[0].tz : 'America/Bogota';
-  const r = await db.prepare("INSERT INTO libros (user_id, year, inicio, asistente, tz, dia_mes) VALUES (?, ?, 1, 'pendiente', ?, COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1))").bind(persona, year, tz, persona).run();
+  const r = await db.prepare("INSERT INTO libros (user_id, year, inicio, asistente, tz, dia_mes, alineado) VALUES (?, ?, 1, 'pendiente', ?, COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1), COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1))").bind(persona, year, tz, persona, persona).run();
   return r.meta.last_row_id;
 }
 // qué libro usar cuando la app no dice el año: el del año actual si existe, si no el más reciente
@@ -905,7 +950,7 @@ async function borrarPlanCuotas(db, persona, req) {
 
 // ------------------------------------------------------------------ despachador
 const ESCRIBEN_CON_LISTAS = new Set(['add', 'update', 'setFixed', 'setIncome', 'addIncome', 'addSaving', 'setOpening', 'addFixed', 'editFixed',
-  'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists', 'saveCard', 'saveDebt', 'delCredit', 'addInstallment']);
+  'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists', 'saveCard', 'saveDebt', 'delCredit', 'addInstallment', 'realign']);
 
 export async function despachar(env, persona, req, ahora) {
   const db = env.DB;
@@ -969,6 +1014,7 @@ export async function despachar(env, persona, req, ahora) {
     case 'saveDebt': return guardarDeuda(db, uid, req, D);
     case 'delCredit': return borrarCredito(db, uid, req, D);
     case 'addInstallment': return comprarEnCuotas(db, uid, req, D);
+    case 'realign': return realinear(db, uid, req, D);
     default: fallo('Acción desconocida: ' + a);
   }
 }

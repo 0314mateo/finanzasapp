@@ -79,3 +79,27 @@ test('editar sin cambiar la fecha conserva el mes del movimiento; día inválido
   await mal(api('setPeriod', { dia: 31 }), /entre 1 y 28/);
   await mal(api('setPeriod', { dia: 0 }), /entre 1 y 28/);
 });
+
+test('acomodar: los movimientos pasan al mes que les toca y el sueldo recibido se corre un mes (una sola vez)', async () => {
+  const { api } = await nuevo();
+  const c = await cat(api);
+  ok(await api('add', { id: id(), concepto: 'cena', valor: 40000, categoria: c, fecha: f(Y, 11, 27) }));      // con día 1 va a noviembre
+  ok(await api('add', { id: id(), concepto: 'mercado', valor: 10000, categoria: c, fecha: f(Y, 11, 10) }));
+  ok(await api('addIncome', { mes: 'Noviembre', concepto: 'Salario', real: 3000000 }));                       // recibido el 25 de noviembre
+  await mal(api('realign', {}), /Primero elige/);
+  ok(await api('setPeriod', { dia: 25 }));
+  const vista = ok(await api('realign', { aplicar: false }));
+  assert.equal(vista.movs, 1);
+  assert.deepEqual(vista.ingresos.map(x => [x.concepto, x.de, x.a, x.monto]), [['Salario', 'Noviembre', 'Diciembre', 3000000]]);
+  assert.equal(ok(await api('month', { mes: 'Noviembre' })).month.kpi.gastado, 50000, 'la vista previa no cambia nada');
+  ok(await api('realign', { aplicar: true }));
+  assert.equal(ok(await api('month', { mes: 'Noviembre' })).month.kpi.gastado, 10000);
+  assert.equal(ok(await api('month', { mes: 'Diciembre' })).month.kpi.gastado, 40000);
+  const dic = ok(await api('month', { mes: 'Diciembre' })).month, nov = ok(await api('month', { mes: 'Noviembre' })).month;
+  assert.equal(dic.ingresos.find(i => i.c === 'Salario').r, 3000000);
+  assert.ok(!nov.ingresos.find(i => i.c === 'Salario' && i.r));
+  const otra = ok(await api('realign', { aplicar: true }));
+  assert.equal(otra.ingresosYaHechos, true);
+  assert.equal(otra.ingresos.length, 0, 'no se corre dos veces');
+  assert.equal(ok(await api('month', { mes: 'Diciembre' })).month.ingresos.find(i => i.c === 'Salario').r, 3000000);
+});

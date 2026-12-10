@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '26';
+const APP_VERSION = '27';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -728,6 +728,24 @@ function sheetPeriodo() {
     $('#p-d').addEventListener('change', act); act();
   });
 }
+// acomoda lo ya registrado al mes personal: muestra qué cambiaría y se aplica al confirmar
+async function sheetRealinear(auto) {
+  if (!auto) openSheet('<h2>Acomodar mis datos</h2><div class="sk"></div>');
+  let r; try { r = await api('realign', { aplicar: false }); } catch (e) { if (!auto) { closeSheet(); toast(e.message, true); } return; }
+  const hay = r.movs || r.ingresos.length;
+  if (auto && !hay) return;
+  const D = diaMes();
+  openSheet(`<h2>Acomodar mis datos</h2>
+    <p class="muted small">Tu mes empieza el día ${D}. Lo que registraste antes estaba por mes de calendario. Así quedaría al acomodarlo:</p>
+    ${r.ingresos.length ? `<div class="card" style="margin:10px 0"><h3>Ingresos que pasan al mes siguiente</h3>${r.ingresos.map(x => `<div class="row between item"><span>${esc(x.concepto)}<br><span class="small muted">${x.de} → <b style="color:var(--tx)">${x.a}</b></span></span><b class="num">${money(x.monto)}</b></div>`).join('')}
+      <div class="small muted" style="margin-top:8px">Lo cobraste el día ${D} del mes de la izquierda, y ese día ya empieza el mes siguiente. Los saldos de tus cuentas no cambian.</div></div>` : ''}
+    ${r.movs ? `<div class="item"><b>${r.movs}</b> ${r.movs === 1 ? 'movimiento cambia' : 'movimientos cambian'} de mes según su fecha (los del ${D} en adelante pasan al mes siguiente).</div>` : ''}
+    ${r.conflictos.length ? `<div class="small" style="margin-top:8px;color:var(--warn)">No se movió: ${r.conflictos.map(x => esc(x.concepto) + ' de ' + x.de).join(', ')} (el mes siguiente ya tiene ese ingreso).</div>` : ''}
+    ${r.otroAnio ? `<div class="small muted" style="margin-top:8px">${r.otroAnio} ${r.otroAnio === 1 ? 'movimiento del' : 'movimientos del'} ${D}–31 de diciembre pertenece${r.otroAnio === 1 ? '' : 'n'} al enero del año siguiente; pásalos a mano a ese año.</div>` : ''}
+    ${r.ingresos.length ? `<div class="small dim" style="margin-top:8px">El primer mes que usas puede quedar sin ingreso (su sueldo se cobró antes de empezar). Si lo necesitas, regístralo a mano.</div>` : ''}
+    ${hay ? `<div class="small dim" style="margin-top:8px">Antes de aplicar, si quieres, descarga una copia desde Ajustes.</div><div style="height:14px"></div><button class="btn" data-a="realinearAplicar">Acomodar ahora</button><div style="height:8px"></div><button class="btn sec" data-a="closeSheet">Ahora no</button>`
+      : `<div class="item" style="margin-top:10px">Todo está acomodado ✓</div><div style="height:12px"></div><button class="btn sec" data-a="closeSheet">Cerrar</button>`}`);
+}
 function sheetInicio() {
   const y = S.year, ini = y?.inicio || 'Enero';
   openSheet(`<h2>¿Desde qué mes cuentas?</h2>
@@ -862,7 +880,9 @@ document.addEventListener('click', async ev => {
     case 'nuevoIngreso': sheetMonto('Nuevo ingreso', 'Valor recibido', '', 'ingresoNuevoSave', '<label>Concepto</label><input class="field" id="m-c" placeholder="Ej. Venta, bono, reembolso" maxlength="60">' + cuentaField('m-cu', store.get('cuentaIng', ''), 'Entró a la cuenta'), '<div style="height:10px"></div><button class="btn sec" data-a="ingNuevoPlan">En cambio, crear un ingreso que se repite cada mes</button>'); break;
     case 'inicioEditar': sheetInicio(); break;
     case 'periodoEditar': sheetPeriodo(); break;
-    case 'periodoGuardar': try { await api('setPeriod', { dia: Number($('#p-d').value) }); closeSheet(); toast('Listo ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; await loadAll(true); S.entry.fecha = fechaParaMes(MESES.indexOf(S.mes || nowMes())); render(); } catch (e) { toast(e.message, true); } break;
+    case 'realinearVer': sheetRealinear(); break;
+    case 'realinearAplicar': try { const r = await api('realign', { aplicar: true }); closeSheet(); toast('Datos acomodados ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.dashCache = null; store.del('dashc'); await loadAll(true); } catch (e) { toast(e.message, true); } break;
+    case 'periodoGuardar': try { await api('setPeriod', { dia: Number($('#p-d').value) }); closeSheet(); toast('Listo ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; await loadAll(true); S.entry.fecha = fechaParaMes(MESES.indexOf(S.mes || nowMes())); render(); if (diaMes() > 1) sheetRealinear(true); } catch (e) { toast(e.message, true); } break;
     case 'inicioGuardar': try { await api('setStart', { mes: $('#i-m').value }); closeSheet(); toast('Mes de inicio actualizado ✓'); S.year = null; S.months = {}; await loadAll(true); } catch (e) { toast(e.message, true); } break;
     case 'ocioEditar': sheetOcio(); break;
     case 'ocioGuardar': {

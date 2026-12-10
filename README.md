@@ -47,3 +47,8 @@ En Ajustes, cada persona puede elegir el día en que empieza su mes (1 a 28). Co
 **Pantalla de inicio y carga rápida** (v26)
 
 La app abre en el **Dashboard** (se cambia en Ajustes → Pantalla de inicio). Se abre al instante con lo último guardado en el celular y se renueva por detrás; si no hay señal, se ve igual. Antes la app esperaba a la red para cada archivo y, con señal mala, quedaba en blanco hasta recargar. Ahora el service worker responde primero con lo guardado y actualiza por detrás (cuando sale una versión nueva, la app se recarga sola), la primera carga reintenta sola si falla, y si no se logra conectar muestra un botón «Reintentar». También se arregló un error al arrancar que dejaba la pantalla vacía hasta que llegaban los datos.
+
+**Acomodar mis datos al nuevo mes** (v27)
+
+Al elegir un día de inicio mayor que 1, la app ofrece acomodar lo ya registrado (también en Ajustes → «Acomodar mis datos a mi mes»). Muestra primero qué cambiaría y se aplica al confirmar: cada movimiento pasa al mes que le toca según su fecha, y los ingresos ya recibidos se corren un mes (el sueldo del 25 de noviembre es del mes de diciembre). El corrimiento de ingresos se hace una sola vez por año (columna `alineado`, migración `0005`); los saldos de las cuentas no cambian.
+
