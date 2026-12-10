@@ -35,3 +35,7 @@ La pestaña **Deudas** reúne tres cosas: tus tarjetas (cupo, lo que debes, disp
 **Dashboard y Resumen del mes** (v23)
 
 La pestaña **Dashboard** es la vista general: patrimonio neto (cuentas menos deudas más lo que te deben), ingresos, gastos y ahorro del año, lo que viene (fijos pendientes, cortes y pagos de tarjeta, fechas límite de deudas), el mes en curso, tarjetas y deudas, cuentas, metas y gasto por categoría. Junta lo que ya calcula el servidor, sin guardar nada propio. La pestaña que se llamaba «Resumen» ahora es **Resumen del mes** (en el menú del celular se ve como «Mes» y el Dashboard como «Panel»). Atajos de teclado: 1 a 8.
+
+**Diseño nuevo** (v24)
+
+Identidad propia, «libro contable moderno»: la tarjeta principal de cada sección va en ultramar con renglones de libro y margen ámbar, y el resto queda sobrio (tarjetas claras, líneas finas, textos en minúscula). Tipografías Bricolage Grotesque (títulos y cifras) e Instrument Sans (texto), incluidas en `web/fonts/` para que funcionen sin conexión. Los colores de ingresos, gastos y ahorro se validaron para daltonismo en modo claro y oscuro. En el celular el menú inferior tiene 4 secciones y un botón **Más** (Cuentas, Deudas, Año, Historial), y las secciones del año muestran su título y el año en vez del mes. En el computador la tarjeta principal pone la cifra a la izquierda y los datos de apoyo a la derecha, y Fijos y Cuentas usan varias columnas.
