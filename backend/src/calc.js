@@ -21,11 +21,18 @@ export function hoy(tz, ahora) {
   return { y: p.year, m: p.month, d: p.day };
 }
 // mes (1-12) de corte: el actual si el libro es de este año; enero si es de uno futuro; diciembre si es de uno pasado
-export function mesCorte(year, tz, ahora) {
-  const h = hoy(tz, ahora);
+export function mesCorte(year, tz, ahora, dia) {
+  const h = periodo(hoy(tz, ahora), dia);
   if (h.y < year) return 1;
   if (h.y > year) return 12;
   return h.m;
+}
+// mes (y año) al que pertenece una fecha si el mes de la persona empieza el día `dia` (1 = calendario).
+// Con dia = 25, del 25 de diciembre al 24 de enero todo es «enero».
+export function periodo(f, dia) {
+  const d = Number(dia) || 1, m = f.m ?? f.mes;
+  if (d <= 1 || f.d < d) return { y: f.y, m };
+  return m === 12 ? { y: f.y + 1, m: 1 } : { y: f.y, m: m + 1 };
 }
 
 // ------------------------------------------------------------------ utilidades sobre los datos
@@ -140,8 +147,9 @@ export function leerConfig(D, ahora) {
   const pad = (arr, n, vacio) => Array.from({ length: n }, (_, i) => arr[i] || vacio);
   return {
     year: D.st.year,
-    mesActual: MESES[mesCorte(D.st.year, D.st.tz, ahora) - 1],
-    corte: MESES[mesCorte(D.st.year, D.st.tz, ahora) - 1],
+    diaMes: D.st.dia || 1,
+    mesActual: MESES[mesCorte(D.st.year, D.st.tz, ahora, D.st.dia) - 1],
+    corte: MESES[mesCorte(D.st.year, D.st.tz, ahora, D.st.dia) - 1],
     meses: MESES,
     categorias: D.cats.filter(c => c.n).map(c => ({ n: c.n, ocio: !!c.ocio })),
     cuentas: D.cuentas.filter(c => c.n && !esEsp(c)).map(c => c.n),                           // para ingresos, ahorro y fijos
@@ -195,7 +203,7 @@ export function leerCuentas(D) {
 
 // ------------------------------------------------------------------ resumen anual
 export function leerAnio(D, ahora) {
-  const corteN = mesCorte(D.st.year, D.st.tz, ahora);
+  const corteN = mesCorte(D.st.year, D.st.tz, ahora, D.st.dia);
   const inicioN = D.st.inicio || 1;
   const memo = {};
   const C = []; for (let k = 1; k <= 12; k++) C.push(calcMes(D, k, memo));

@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nuevoEntorno, cliente, AK } from './helpers.mjs';
+import { despachar } from '../src/actions.js';
+
+const Y = new Date().getUTCFullYear();
+const ok = r => { assert.ok(r.ok, JSON.stringify(r)); return r; };
+const mal = async (p, texto) => { try { await p; } catch (e) { assert.match(e.message, texto); return; } assert.fail('debía fallar: ' + texto); };
+const f = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+let n = 0, seq = 0;
+const id = () => 'p-' + (++seq);
+async function nuevo(ahora = new Date(Date.UTC(Y, 3, 12, 15))) {
+  const env = nuevoEntorno(); const c = cliente(env); const email = 'q' + (++n) + '@x.co';
+  ok(await c.registrar(email, AK('a')));
+  const persona = env.DB.raw.prepare('SELECT id FROM users WHERE email = ?').get(email).id;
+  return { env, persona, api: (action, d = {}) => despachar(env, persona, { action, ...d }, ahora) };
+}
+const cat = async api => ok(await api('bootstrap')).config.categorias[0].n;
+
+test('por defecto el mes es el del calendario', async () => {
+  const { api } = await nuevo();
+  const c = ok(await api('bootstrap')).config;
+  assert.equal(c.diaMes, 1);
+  const r = ok(await api('add', { id: id(), concepto: 'x', valor: 1000, categoria: await cat(api), fecha: f(Y, 4, 27) }));
+  assert.equal(r.mes, 'Abril');
+});
+
+test('con día 25: del 25 en adelante el movimiento va al mes siguiente', async () => {
+  const { api } = await nuevo();
+  ok(await api('setPeriod', { dia: 25 }));
+  assert.equal(ok(await api('bootstrap')).config.diaMes, 25);
+  const c = await cat(api);
+  assert.equal(ok(await api('add', { id: id(), concepto: 'a', valor: 1000, categoria: c, fecha: f(Y, 4, 24) })).mes, 'Abril');
+  assert.equal(ok(await api('add', { id: id(), concepto: 'b', valor: 2000, categoria: c, fecha: f(Y, 4, 25) })).mes, 'Mayo');
+  assert.equal(ok(await api('add', { id: id(), concepto: 'c', valor: 3000, categoria: c, fecha: f(Y, 5, 3) })).mes, 'Mayo');
+  const mayo = ok(await api('month', { mes: 'Mayo' })).month;
+  assert.equal(mayo.kpi.gastado, 5000);
+  assert.equal(ok(await api('month', { mes: 'Abril' })).month.kpi.gastado, 1000);
+});
+
+test('el mes actual también sigue el período', async () => {
+  const dia26 = new Date(Date.UTC(Y, 3, 26, 15));
+  const { api } = await nuevo(dia26);
+  assert.equal(ok(await api('bootstrap')).config.mesActual, 'Abril');
+  ok(await api('setPeriod', { dia: 25 }));
+  assert.equal(ok(await api('bootstrap')).config.mesActual, 'Mayo');
+});
+
+test('diciembre 25–31 pertenece a enero del año siguiente', async () => {
+  const { api } = await nuevo();
+  ok(await api('setPeriod', { dia: 25 }));
+  const c = await cat(api);
+  await mal(api('add', { id: id(), concepto: 'd', valor: 1000, categoria: c, fecha: f(Y, 12, 27) }), new RegExp('Enero de ' + (Y + 1)));
+  ok(await api('newYear', { year: Y + 1 }));
+  assert.equal(ok(await api('bootstrap', { year: Y + 1 })).config.diaMes, 25, 'el año nuevo hereda el día');
+  const r = ok(await api('add', { year: Y + 1, id: id(), concepto: 'd', valor: 1000, categoria: c, fecha: f(Y, 12, 27) }));
+  assert.equal(r.mes, 'Enero');
+  assert.equal(ok(await api('month', { year: Y + 1, mes: 'Enero' })).month.kpi.gastado, 1000);
+  await mal(api('add', { year: Y + 1, id: id(), concepto: 'e', valor: 1000, categoria: c, fecha: f(Y, 12, 20) }), /fecha es de/);
+});
+
+test('cambiar el día vale para todos los años de la persona', async () => {
+  const { api } = await nuevo();
+  ok(await api('newYear', { year: Y + 1 }));
+  ok(await api('setPeriod', { dia: 15 }));
+  assert.equal(ok(await api('bootstrap', { year: Y + 1 })).config.diaMes, 15);
+  assert.equal(ok(await api('bootstrap', { year: Y })).config.diaMes, 15);
+});
+
+test('editar sin cambiar la fecha conserva el mes del movimiento; día inválido se rechaza', async () => {
+  const { api } = await nuevo();
+  const c = await cat(api);
+  const r = ok(await api('add', { id: id(), concepto: 'viejo', valor: 1000, categoria: c, fecha: f(Y, 4, 28) }));   // abril con día 1
+  ok(await api('setPeriod', { dia: 25 }));
+  const ed = ok(await api('update', { row: r.row, concepto: 'viejo2', valor: 1500, categoria: c, fecha: f(Y, 4, 28), cuenta: '', tipo: 'Gasto' }));
+  assert.equal(ed.mes, 'Abril');
+  const mv = ok(await api('update', { row: r.row, concepto: 'viejo2', valor: 1500, categoria: c, fecha: f(Y, 4, 29), cuenta: '', tipo: 'Gasto' }));
+  assert.equal(mv.mes, 'Mayo');
+  await mal(api('setPeriod', { dia: 31 }), /entre 1 y 28/);
+  await mal(api('setPeriod', { dia: 0 }), /entre 1 y 28/);
+});

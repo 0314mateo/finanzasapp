@@ -11,9 +11,9 @@ const vacioListas = () => ({
 });
 
 export async function cargarAjustes(db, uid) {
-  const r = await db.prepare('SELECT year, inicio, asistente, tz FROM libros WHERE id = ?').bind(uid).first();
+  const r = await db.prepare('SELECT year, inicio, asistente, tz, dia_mes AS dia FROM libros WHERE id = ?').bind(uid).first();
   if (!r) fallo('Cuenta sin configurar');
-  return { year: r.year, inicio: r.inicio, asistente: r.asistente, tz: r.tz };
+  return { year: r.year, inicio: r.inicio, asistente: r.asistente, tz: r.tz, dia: r.dia || 1 };
 }
 
 function aplicarListas(D, cats, cuentas, metas) {
@@ -25,7 +25,7 @@ function aplicarListas(D, cats, cuentas, metas) {
 // solo configuración (listas): suficiente para validar casi todas las escrituras
 export async function cargarListas(db, uid) {
   const [st, cats, cuentas, metas] = await db.batch([
-    db.prepare('SELECT year, inicio, asistente, tz FROM libros WHERE id = ?').bind(uid),
+    db.prepare('SELECT year, inicio, asistente, tz, dia_mes AS dia FROM libros WHERE id = ?').bind(uid),
     db.prepare('SELECT pos, name, ocio FROM cats WHERE libro = ?').bind(uid),
     db.prepare('SELECT pos, name, ini, tipo, cupo, corte, pago, cuota, limite, nota FROM cuentas WHERE libro = ?').bind(uid),
     db.prepare('SELECT pos, name, obj, ini FROM metas WHERE libro = ?').bind(uid)
@@ -40,7 +40,7 @@ export async function cargarListas(db, uid) {
 export async function cargarTodo(db, uid) {
   const q = (sql) => db.prepare(sql).bind(uid);
   const [st, cats, cuentas, metas, cp, mp, op, fx, ing, mv, cu] = await db.batch([
-    q('SELECT year, inicio, asistente, tz FROM libros WHERE id = ?'),
+    q('SELECT year, inicio, asistente, tz, dia_mes AS dia FROM libros WHERE id = ?'),
     q('SELECT pos, name, ocio FROM cats WHERE libro = ?'),
     q('SELECT pos, name, ini, tipo, cupo, corte, pago, cuota, limite, nota FROM cuentas WHERE libro = ?'),
     q('SELECT pos, name, obj, ini FROM metas WHERE libro = ?'),

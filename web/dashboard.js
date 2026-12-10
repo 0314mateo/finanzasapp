@@ -25,10 +25,9 @@ function proximosHtml(d) {
   const L = [], yr = S.config.year, m = d.mes;
   let sinDia = 0, sinDiaV = 0;
   if (m && S.config.mesActual === m.mes) {
-    const mm = MESES.indexOf(m.mes) + 1, ultimo = new Date(yr, mm, 0).getDate();
     (m.fijos || []).filter(f => f.estado !== 'Pagado').forEach(f => {
       if (!f.dia) { sinDia++; sinDiaV += f.p; return; }
-      L.push({ t: f.c, s: 'Gasto fijo · ' + f.cat, iso: `${yr}-${pad2(mm)}-${pad2(Math.min(f.dia, ultimo))}`, v: f.p, k: 'fijos', tipo: 'fijo' });
+      L.push({ t: f.c, s: 'Gasto fijo · ' + f.cat, iso: fechaDeDia(yr, MESES.indexOf(m.mes), f.dia), v: f.p, k: 'fijos', tipo: 'fijo' });
     });
   }
   (d.credito?.tarjetas || []).forEach(t => {

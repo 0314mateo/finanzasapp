@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '24';
+const APP_VERSION = '25';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -13,6 +13,24 @@ const uid = () => 'mv-' + Date.now().toString(36) + '-' + Math.random().toString
 const pad2 = n => String(n).padStart(2, '0');
 const isoOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const todayIso = () => isoOf(new Date());
+// «Mi mes empieza el día…»: con 25, del 25 de diciembre al 24 de enero todo es «enero». 1 = mes del calendario.
+const diaMes = () => S.config?.diaMes || 1;
+function periodoDe(iso) {                                   // { y: año del libro, i: mes 0-11 } al que pertenece una fecha
+  const [y, m, d] = iso.split('-').map(Number), D = diaMes();
+  if (D <= 1 || d < D) return { y, i: m - 1 };
+  return m === 12 ? { y: y + 1, i: 0 } : { y, i: m };
+}
+function fechaDeDia(yr, i, dia) {                           // fecha del calendario del «día N» del mes i de ese año
+  const D = diaMes(); let y = yr, m = i + 1;
+  if (D > 1 && dia >= D) { m -= 1; if (m === 0) { m = 12; y -= 1; } }
+  return `${y}-${pad2(m)}-${pad2(Math.min(dia, new Date(y, m, 0).getDate()))}`;
+}
+function rangoMes(i, yr) {                                  // «25 dic – 24 ene», o nada si el mes es el del calendario
+  const D = diaMes(); if (D <= 1) return '';
+  const a = MESES[(i + 11) % 12].slice(0, 3).toLowerCase(), b = MESES[i].slice(0, 3).toLowerCase();
+  return `${D} ${a} – ${D - 1} ${b}`;
+}
+const diasDesdeHoy = iso => Math.round((new Date(iso + 'T00:00:00') - new Date(todayIso() + 'T00:00:00')) / 864e5);
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const PALETA = ['#f46524', '#f7cb4d', '#26a69a', '#8bc34a', '#7fa6c9', '#b388d9', '#ec7fa9', '#a1887f', '#4dd0e1', '#7986cb', '#d4b483', '#9aa0a6'];
@@ -210,10 +228,10 @@ function renderTop() {
   const delAnio = VISTAS_ANIO.includes(S.view);
   $('#top').dataset.y = delAnio ? '1' : '';
   $('#top').innerHTML = `
-    <h1 class="ptitle">${TITULOS[S.view] || ''}<small>${delAnio ? yr : m + ' ' + yr}</small></h1>
+    <h1 class="ptitle">${TITULOS[S.view] || ''}<small>${delAnio ? yr : m + ' ' + yr}${!delAnio && rangoMes(i, yr) ? ` · ${rangoMes(i, yr)}` : ''}</small></h1>
     ${delAnio ? `<button class="anio-btn y-top" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button>` : ''}
     <button class="ibtn mes-top" data-a="prev" aria-label="Mes anterior" ${i <= 0 ? 'disabled style="opacity:.3"' : ''}>${ICONS.left}</button>
-    <div class="month mes-top"><b>${m}</b><button class="anio-btn" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button></div>
+    <div class="month mes-top"><b>${m}${rangoMes(i, yr) ? `<em>${rangoMes(i, yr)}</em>` : ''}</b><button class="anio-btn" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button></div>
     <button class="ibtn mes-top" data-a="next" aria-label="Mes siguiente" ${i >= 11 ? 'disabled style="opacity:.3"' : ''}>${ICONS.right}</button>
     ${pend ? `<button class="pill warn" data-a="goQueue">${ICONS.refresh.replace('<svg', '<svg width="13" height="13"')}${pend}</button>` : S.offline ? '<span class="pill bad">Sin conexión</span>' : S.cfg?.demo ? '<span class="pill">Demo</span>' : ''}
     <button class="ibtn" data-a="settings" aria-label="Ajustes">${ICONS.gear}</button>`;
@@ -222,7 +240,7 @@ function renderTop() {
 function mesNav() {
   const m = S.mes || nowMes(), yr = S.config?.year || new Date().getFullYear(), i = MESES.indexOf(m);
   return `<div class="nav-mes"><button class="ibtn" data-a="prev" aria-label="Mes anterior" ${i <= 0 ? 'disabled' : ''}>${ICONS.left}</button>
-    <div class="nm"><b class="full">${m}</b><b class="abbr">${m.slice(0, 3)}</b><button class="anio-btn" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button></div>
+    <div class="nm"><b class="full">${m}</b>${rangoMes(i, yr) ? `<small class="rg">${rangoMes(i, yr)}</small>` : ''}<b class="abbr">${m.slice(0, 3)}</b><button class="anio-btn" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button></div>
     <button class="ibtn" data-a="next" aria-label="Mes siguiente" ${i >= 11 ? 'disabled' : ''}>${ICONS.right}</button></div>`;
 }
 function renderNav() {
@@ -325,7 +343,7 @@ function vRegistrar(m) {
     ${transf && cu ? `<label class="sel"><small>De</small><b>${esc(e.cuenta || 'Elegir')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Elegir…', ctasTodas())}</select></label>
     <label class="sel"><small>A</small><b>${esc(e.destino || 'Elegir')}</b><select data-a="destino">${opcionesCuenta(e.destino, 'Elegir…', ctasTodas())}</select></label>` :
     `<label class="sel"><small>Cuenta</small><b>${esc(e.cuenta || 'Sin cuenta')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Sin cuenta')}</select></label>
-    <label class="sel"><small>Mes</small><b>${MESES[Number(e.fecha.slice(5, 7)) - 1]}</b></label>
+    <label class="sel"><small>Mes</small><b>${MESES[periodoDe(e.fecha).i]}</b></label>
     ${metasLista().length ? `<label class="sel" style="grid-column:1/-1"><small>Pagar con</small><b>${e.ahorro !== '' && e.ahorro !== undefined && metasLista().find(z => z.i === Number(e.ahorro)) ? 'Ahorro: ' + esc(metasLista().find(z => z.i === Number(e.ahorro)).n) : 'Mi ingreso del mes'}</b><select data-a="ahorro"><option value="">Mi ingreso del mes</option>${metasLista().map(z => `<option value="${z.i}" ${String(z.i) === String(e.ahorro) ? 'selected' : ''}>Ahorro: ${esc(z.n)}</option>`).join('')}</select></label>` : ''}`}
   </div>
   ${!transf && e.ahorro !== '' && e.ahorro !== undefined ? `<div class="small muted" style="margin:-4px 2px 8px">Cuenta como gasto del mes y se descuenta de la meta. No baja tu «Disponible ahora», porque no sale de lo que ingresó este mes.${cu ? ' Elige la cuenta donde está ese dinero; si el ahorro está fuera de tus cuentas, déjala en «Sin cuenta».' : ''}</div>` : ''}
@@ -360,10 +378,10 @@ function guardarMovimiento() {
   if (transf) cat = (S.config.categorias.find(c => c.n === 'Otros') || S.config.categorias[S.config.categorias.length - 1]).n;
   if (!cat) return;
   if (transf && hayCuentas() && (!e.cuenta || !e.destino || e.cuenta === e.destino)) return toast('Elige la cuenta de origen y la de destino (distintas)', true);
-  const op = { id: uid(), t: Date.now(), data: { year: Number(e.fecha.slice(0, 4)), id: null, concepto: (e.concepto || '').trim() || (transf ? (e.cuenta && e.destino ? `${e.cuenta} → ${e.destino}` : 'Transferencia') : cat), valor: v, categoria: cat, fecha: e.fecha, cuenta: e.cuenta || '', destino: transf ? (e.destino || '') : '', tipo: e.tipo, ahorro: (!transf && e.ahorro !== '' && e.ahorro !== undefined) ? Number(e.ahorro) : undefined } };
+  const op = { id: uid(), t: Date.now(), data: { year: periodoDe(e.fecha).y, id: null, concepto: (e.concepto || '').trim() || (transf ? (e.cuenta && e.destino ? `${e.cuenta} → ${e.destino}` : 'Transferencia') : cat), valor: v, categoria: cat, fecha: e.fecha, cuenta: e.cuenta || '', destino: transf ? (e.destino || '') : '', tipo: e.tipo, ahorro: (!transf && e.ahorro !== '' && e.ahorro !== undefined) ? Number(e.ahorro) : undefined } };
   op.data.id = op.id;
   S.queue.push(op); persist(); buzz();
-  const mesIdx = Number(e.fecha.slice(5, 7)) - 1;
+  const mesIdx = periodoDe(e.fecha).i;
   S.entry = { ...S.entry, digits: '', cat: null, concepto: '', tipo: 'Gasto', destino: '', ahorro: '' };
   store.set('cuenta', S.entry.cuenta);
   toast(`Guardado · ${money(v)} · ${MESES[mesIdx]}`);
@@ -432,12 +450,12 @@ const tickSm = () => ICONS.tick.replace('<svg', '<svg width="12" height="12"');
 // ------------------------------------------------------------------ vista: fijos
 function vFijos(m) {
   const t = m.fijosTot;
-  const hoy = new Date(); const esMesActual = MESES.indexOf(m.mes) === hoy.getMonth() && S.config.year === hoy.getFullYear();
+  const hp = periodoDe(todayIso()); const esMesActual = MESES.indexOf(m.mes) === hp.i && S.config.year === hp.y;
   const fijos = [...m.fijos].sort((a, b) => (a.estado === 'Pagado') - (b.estado === 'Pagado') || a.dia - b.dia);
   const pagados = m.fijos.filter(f => f.estado === 'Pagado').length;
   const badge = f => {
     if (f.estado === 'Pagado' || !esMesActual || !f.dia) return f.dia ? `Día ${f.dia}` : '';
-    const d = f.dia - hoy.getDate();
+    const d = diasDesdeHoy(fechaDeDia(S.config.year, MESES.indexOf(m.mes), f.dia));
     return d < 0 ? `<span class="neg">Vencido hace ${-d} d</span>` : d === 0 ? '<span style="color:var(--warn)">Vence hoy</span>' : d <= 3 ? `<span style="color:var(--warn)">Vence en ${d} d</span>` : `Día ${f.dia}`;
   };
   return `
@@ -681,6 +699,19 @@ function sheetMetaForm(meta) {
     ${nuevo ? '' : '<div style="height:10px"></div><button class="btn danger" data-a="metaBorrar">Quitar esta meta</button>'}`);
 }
 
+function sheetPeriodo() {
+  const D = diaMes(), mes = MESES[Math.min(Math.max(MESES.indexOf(S.mes || nowMes()), 0), 11)];
+  openSheet(`<h2>¿Qué día empieza tu mes?</h2>
+    <p class="muted small">Si te pagan el 25, pon 25: tu «enero» irá del 25 de diciembre al 24 de enero, y todo lo que registres desde el 25 cuenta para el mes siguiente. Si te pagan el 1 o el 15, déjalo en 1. Es solo tuyo: cada persona elige el suyo.</p>
+    <label>Mi mes empieza el día</label><select class="field" id="p-d">${Array.from({ length: 28 }, (_, k) => `<option value="${k + 1}" ${k + 1 === D ? 'selected' : ''}>${k + 1 === 1 ? '1 (mes del calendario)' : k + 1}</option>`).join('')}</select>
+    <div class="small muted" id="p-prev" style="margin-top:8px"></div>
+    <div class="small dim" style="margin-top:8px">Lo que ya registraste no se mueve de mes. Aplica a todos tus años.</div>
+    <div style="height:16px"></div><button class="btn" data-a="periodoGuardar">Guardar</button>`, () => {
+    const act = () => { const d = Number($('#p-d').value), i = MESES.indexOf(mes), a = MESES[(i + 11) % 12].slice(0, 3).toLowerCase(), b = mes.slice(0, 3).toLowerCase();
+      $('#p-prev').innerHTML = d > 1 ? `Ejemplo: <b style="color:var(--tx)">${mes}</b> irá del ${d} ${a} al ${d - 1} ${b}.` : `${mes} irá del 1 al fin de ${b}, como el calendario.`; };
+    $('#p-d').addEventListener('change', act); act();
+  });
+}
 function sheetInicio() {
   const y = S.year, ini = y?.inicio || 'Enero';
   openSheet(`<h2>¿Desde qué mes cuentas?</h2>
@@ -814,6 +845,8 @@ document.addEventListener('click', async ev => {
     case 'ingresoSave': try { await api('setIncome', { mes: S.mes, row: S._row, real: Number($('#m-v').value), cuenta: cuentaVal('m-cu') }); if (cuentaVal('m-cu')) store.set('cuentaIng', cuentaVal('m-cu')); closeSheet(); toast('Ingreso registrado ✓'); await loadMonth(S.mes); } catch (e) { toast(e.message, true); } break;
     case 'nuevoIngreso': sheetMonto('Nuevo ingreso', 'Valor recibido', '', 'ingresoNuevoSave', '<label>Concepto</label><input class="field" id="m-c" placeholder="Ej. Venta, bono, reembolso" maxlength="60">' + cuentaField('m-cu', store.get('cuentaIng', ''), 'Entró a la cuenta'), '<div style="height:10px"></div><button class="btn sec" data-a="ingNuevoPlan">En cambio, crear un ingreso que se repite cada mes</button>'); break;
     case 'inicioEditar': sheetInicio(); break;
+    case 'periodoEditar': sheetPeriodo(); break;
+    case 'periodoGuardar': try { await api('setPeriod', { dia: Number($('#p-d').value) }); closeSheet(); toast('Listo ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; await loadAll(true); S.entry.fecha = fechaParaMes(MESES.indexOf(S.mes || nowMes())); render(); } catch (e) { toast(e.message, true); } break;
     case 'inicioGuardar': try { await api('setStart', { mes: $('#i-m').value }); closeSheet(); toast('Mes de inicio actualizado ✓'); S.year = null; S.months = {}; await loadAll(true); } catch (e) { toast(e.message, true); } break;
     case 'ocioEditar': sheetOcio(); break;
     case 'ocioGuardar': {
@@ -922,7 +955,11 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('change', ev => {
   const el = ev.target;
-  if (el.dataset?.a === 'fecha' && el.value) { S.entry.fecha = el.value; const i = Number(el.value.slice(5, 7)) - 1; if (MESES[i] !== S.mes) loadMonth(MESES[i]); else render(); }
+  if (el.dataset?.a === 'fecha' && el.value) {
+    const fecha = el.value, p = periodoDe(fecha); S.entry.fecha = fecha;
+    if (p.y !== S.config.year) { (async () => { await cambiarAnio(p.y); S.entry.fecha = fecha; await loadMonth(MESES[p.i]); })(); }
+    else if (MESES[p.i] !== S.mes) loadMonth(MESES[p.i]); else render();
+  }
   if (el.dataset?.a === 'cuenta') { S.entry.cuenta = el.value; store.set('cuenta', el.value); render(); }
   if (el.dataset?.a === 'destino') { S.entry.destino = el.value; render(); }
   if (el.dataset?.a === 'ahorro') { S.entry.ahorro = el.value; render(); }
@@ -933,9 +970,9 @@ document.addEventListener('change', ev => {
   if (el.id === 'e-t') { const w = $('#e-dw'); if (w) w.style.display = el.value === 'Transferencia' ? '' : 'none'; }
 });
 function fechaParaMes(i) {
-  const hoy = new Date(); const y = S.config.year;
-  if (hoy.getFullYear() === y && hoy.getMonth() === i) return todayIso();
-  return `${y}-${pad2(i + 1)}-01`;
+  const y = S.config.year, hp = periodoDe(todayIso());
+  if (hp.y === y && hp.i === i) return todayIso();
+  return diaMes() > 1 ? fechaDeDia(y, i, diaMes()) : `${y}-${pad2(i + 1)}-01`;
 }
 
 // ------------------------------------------------------------------ modo demo (datos de ejemplo, sin conexión a nada)

@@ -1,5 +1,5 @@
 // Acciones de la API. Mismo contrato que tenía Code.gs (Apps Script), pero sobre una base de datos real.
-import { MESES, MAXN, num, txt, hoy, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, esEsp } from './calc.js';
+import { MESES, MAXN, num, txt, hoy, periodo, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, esEsp } from './calc.js';
 import { Fallo, fallo, cargarAjustes, cargarListas, cargarTodo, cargarPlanes } from './db.js';
 
 const MAX_FIJOS = 20, MAX_INGRESOS = 10, MAX_MOVS = 400;
@@ -62,7 +62,13 @@ function validarMovimiento(req, D, opc) {
   }
   if (tipo !== 'Transferencia') destino = '';
   const p = fechaPartes(req.fecha);
-  if (p.y !== D.st.year) fallo('La fecha es de ' + p.y + ' y el libro es de ' + D.st.year);
+  const per = periodo(p, D.st.dia);
+  if (opc && opc.mesFijo) { p.mes = opc.mesFijo; }          // edición sin cambiar la fecha: el movimiento conserva su mes
+  else {
+    if (per.y !== D.st.year) fallo(per.y === p.y ? 'La fecha es de ' + p.y + ' y el libro es de ' + D.st.year
+      : 'Esa fecha pertenece a ' + MESES[per.m - 1] + ' de ' + per.y + ' (tu mes empieza el día ' + D.st.dia + '). Cámbiate a ese año para registrarla');
+    p.mes = per.m;
+  }
   const concepto = limpiarTexto(req.concepto, 80) || cat;
   return { valor, cat, tipo, cuenta, destino, p, concepto };
 }
@@ -107,8 +113,8 @@ async function filaMov(db, uid, req) {
 }
 
 async function editarMovimiento(db, uid, req, D) {
-  const m = validarMovimiento(req, D);
   const ant = await filaMov(db, uid, req);
+  const m = validarMovimiento(req, D, txt(req.fecha) === txt(ant.fecha) ? { mesFijo: ant.mes } : undefined);
   const slot = ant.ahorro === null || ant.ahorro === undefined ? null : ant.ahorro;
   if (slot !== null && m.tipo !== 'Gasto') fallo('Un gasto pagado con ahorro sigue siendo un gasto');
   const stmts = [db.prepare(
@@ -336,7 +342,7 @@ async function aportarAhorro(db, uid, req, D) {
     const id = limpiarTexto(req.id, 40);
     if (!id) fallo('Falta el identificador del aporte');
     const f = fechaPartes(req.fecha);
-    if (f.mes !== k) fallo('La fecha debe ser de ' + req.mes);
+    if (periodo(f, D.st.dia).m !== k) fallo('La fecha debe ser de ' + req.mes);
     const cats = nombresCats(D);
     const pedida = txt(req.categoria);
     if (pedida !== '' && cats.indexOf(pedida) < 0) fallo('Categoría no válida: ' + pedida);
@@ -528,6 +534,14 @@ async function cambiarInicio(db, uid, req) {
   return { ok: true, inicio: MESES[k - 1] };
 }
 
+// «Mi mes empieza el día…»: es de la persona, así que vale para todos sus años
+async function cambiarDiaMes(db, uid, req) {
+  const d = Math.round(Number(req.dia));
+  if (!(d >= 1 && d <= 28)) fallo('El día debe estar entre 1 y 28');
+  await db.prepare('UPDATE libros SET dia_mes = ? WHERE user_id = (SELECT user_id FROM libros WHERE id = ?)').bind(d, uid).run();
+  return { ok: true, dia: d };
+}
+
 async function marcarAsistente(db, uid, req) {
   if (['hecho', 'omitido', 'pendiente'].indexOf(req.estado) < 0) fallo('Estado no válido');
   await db.prepare('UPDATE libros SET asistente = ? WHERE id = ?').bind(req.estado, uid).run();
@@ -550,7 +564,7 @@ async function libroDeAnio(db, persona, year, crear) {
   if (!crear) fallo('Ese año no existe en tu cuenta');
   if (libros.length >= MAX_ANIOS) fallo('Llegaste al máximo de ' + MAX_ANIOS + ' años');
   const tz = libros.length ? libros[0].tz : 'America/Bogota';
-  const r = await db.prepare("INSERT INTO libros (user_id, year, inicio, asistente, tz) VALUES (?, ?, 1, 'pendiente', ?)").bind(persona, year, tz).run();
+  const r = await db.prepare("INSERT INTO libros (user_id, year, inicio, asistente, tz, dia_mes) VALUES (?, ?, 1, 'pendiente', ?, COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1))").bind(persona, year, tz, persona).run();
   return r.meta.last_row_id;
 }
 // qué libro usar cuando la app no dice el año: el del año actual si existe, si no el más reciente
@@ -923,6 +937,7 @@ export async function despachar(env, persona, req, ahora) {
     case 'delIncome': return borrarIngresoPlan(db, uid, req);
     case 'setOcio': return presupuestoOcio(db, uid, req);
     case 'setStart': return cambiarInicio(db, uid, req);
+    case 'setPeriod': return cambiarDiaMes(db, uid, req);
     case 'wizard': return marcarAsistente(db, uid, req);
     case 'copyFixed': return copiarFijos(db, uid, req);
     // el servidor guarda copias de la base de datos por su cuenta; estas acciones se conservan para que la app anterior no falle

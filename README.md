@@ -39,3 +39,7 @@ La pestaña **Dashboard** es la vista general: patrimonio neto (cuentas menos de
 **Diseño nuevo** (v24)
 
 Identidad propia, «libro contable moderno»: la tarjeta principal de cada sección va en ultramar con renglones de libro y margen ámbar, y el resto queda sobrio (tarjetas claras, líneas finas, textos en minúscula). Tipografías Bricolage Grotesque (títulos y cifras) e Instrument Sans (texto), incluidas en `web/fonts/` para que funcionen sin conexión. Los colores de ingresos, gastos y ahorro se validaron para daltonismo en modo claro y oscuro. En el celular el menú inferior tiene 4 secciones y un botón **Más** (Cuentas, Deudas, Año, Historial), y las secciones del año muestran su título y el año en vez del mes. En el computador la tarjeta principal pone la cifra a la izquierda y los datos de apoyo a la derecha, y Fijos y Cuentas usan varias columnas.
+
+**Mi mes empieza el día… (v25)**
+
+En Ajustes, cada persona puede elegir el día en que empieza su mes (1 a 28). Con 25, «Enero» va del 25 de diciembre al 24 de enero: todo lo que se registra desde el 25 cuenta para el mes siguiente, y el ocio, el resumen, el dashboard y los fijos usan ese mismo período. Con 1 (lo normal) no cambia nada. Es una preferencia de la persona, igual en todos sus años (columna `dia_mes` en `libros`, migración `0004`). El 25–31 de diciembre pertenece al enero del año siguiente: para registrarlo hace falta tener creado ese año, y la app cambia de año sola al elegir esa fecha. Lo que ya estaba registrado no se mueve de mes, ni siquiera al editarlo sin cambiar la fecha.
