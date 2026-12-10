@@ -291,3 +291,14 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible,.field:focus-visib
 @media (min-width:900px){
   .cr-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));column-gap:16px;align-items:start}
 }
+
+/* ---------- menú: nombre corto en celular, completo en computador; 8 pestañas caben en 360 px ---------- */
+#nav .lbl .lg{display:none}
+#nav .lbl .lc{display:inline}
+#nav button{font-size:10px;min-width:0}
+#nav button .lbl{white-space:nowrap}
+@media (min-width:900px){
+  #nav .lbl .lg{display:inline}
+  #nav .lbl .lc{display:none}
+  #nav button{font-size:14.5px}
+}

@@ -31,3 +31,7 @@ La pestaña **Deudas** reúne tres cosas: tus tarjetas (cupo, lo que debes, disp
 - **Compra a cuotas:** registra la compra completa y, si hay intereses, otro gasto con ellos; guarda el plan (cuota mensual, cuántas faltan). El avance se cuenta por calendario.
 - **Deudas y préstamos:** recibir un préstamo sube la cuenta que elijas, abonar la baja; prestar la baja y cobrar la sube. Nada de eso es ingreso ni gasto.
 - Al crear el año siguiente, las tarjetas y lo que siga pendiente pasan con su saldo; lo saldado se queda en el año anterior. La copia completa y el Excel incluyen tarjetas, deudas y cuotas.
+
+**Dashboard y Resumen del mes** (v23)
+
+La pestaña **Dashboard** es la vista general: patrimonio neto (cuentas menos deudas más lo que te deben), ingresos, gastos y ahorro del año, lo que viene (fijos pendientes, cortes y pagos de tarjeta, fechas límite de deudas), el mes en curso, tarjetas y deudas, cuentas, metas y gasto por categoría. Junta lo que ya calcula el servidor, sin guardar nada propio. La pestaña que se llamaba «Resumen» ahora es **Resumen del mes** (en el menú del celular se ve como «Mes» y el Dashboard como «Panel»). Atajos de teclado: 1 a 8.

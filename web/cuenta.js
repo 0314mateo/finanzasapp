@@ -62,7 +62,7 @@ async function ctEnviar() {
     const ak = await ctDerivar(email, clave);
     const j = await ctPost('/api/auth/' + (reg ? 'register' : 'login'), reg ? { email, ak, codigo: S.ct.codigo || '' } : { email, ak });
     if (store.get('ultimoEmail', '') !== email) {                         // otra persona en este dispositivo: nada de lo anterior se mezcla
-      ['cache', 'queue'].forEach(x => store.del(x)); S.queue = []; S.months = {}; S.year = null; S.config = null; S.cuentas = null; S.credito = null; S.mes = null; store.del('wz'); S.wz = null;
+      ['cache', 'queue'].forEach(x => store.del(x)); S.queue = []; S.months = {}; S.year = null; S.config = null; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; store.del('wz'); S.wz = null;
     }
     S.cfg = { token: j.token, email }; store.set('cfg', S.cfg); store.set('ultimoEmail', email); S.ct = null;
     S.entry.fecha = todayIso();
@@ -85,7 +85,7 @@ function ctSesionVencida() {
 
 function ctLimpiarLocal() {
   ['cfg', 'cache', 'queue', 'wz', 'ultimoEmail'].forEach(x => store.del(x));
-  S.cfg = null; S.queue = []; S.months = {}; S.year = null; S.config = null; S.cuentas = null; S.credito = null; S.mes = null; S.wz = null; S.ct = null;
+  S.cfg = null; S.queue = []; S.months = {}; S.year = null; S.config = null; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; S.wz = null; S.ct = null;
 }
 
 // ------------------------------------------------------------------ ajustes
@@ -137,7 +137,7 @@ async function ctJson() {
 async function ctReemplazar(datos, etiqueta) {
   openSheet(`<h2>${esc(etiqueta)}</h2><p class="muted">Guardando en tu cuenta…</p><div class="sk"></div><div class="sk"></div>`);
   const r = await api('import', { data: datos }, 120000, { 'X-Importar': '1' });
-  S.wz = null; store.del('wz'); S.months = {}; S.year = null; S.cuentas = null; S.credito = null; S.mes = null;
+  S.wz = null; store.del('wz'); S.months = {}; S.year = null; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null;
   S.anio = Number(r.year || datos.year); store.set('anio', S.anio);
   closeSheet(); await loadAll(true);
   toast(`Listo ✓ ${r.movimientos} movimientos, ${r.fijos} gastos fijos`);

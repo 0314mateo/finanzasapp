@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '22';
+const APP_VERSION = '23';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -29,6 +29,7 @@ const ICONS = {
   chev: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   tick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h3"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="9" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="15.5" width="7" height="5" rx="2"/></svg>',
   wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1.2"/></svg>',
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
   warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></svg>',
@@ -61,6 +62,7 @@ const S = {
   year: null,
   cuentas: null,                          // saldos por cuenta
   credito: null,                          // tarjetas, deudas y lo que me deben
+  dash: null,                             // datos del dashboard (año + cuentas + crédito + mes actual)
   view: 'registrar',
   mes: null,                              // mes que se está viendo
   queue: store.get('queue', []),
@@ -192,8 +194,9 @@ function toast(msg, bad) {
 }
 const buzz = () => { try { navigator.vibrate?.(12); } catch { /* sin vibración */ } };
 
-const TITULOS = { registrar: 'Registrar', resumen: 'Resumen', fijos: 'Gastos fijos', cuentas: 'Cuentas', credito: 'Tarjetas y deudas', anio: 'Año', historial: 'Historial' };
-const TABS = [['registrar', 'Registrar', ICONS.plus], ['resumen', 'Resumen', ICONS.pie], ['fijos', 'Fijos', ICONS.check],
+const TITULOS = { registrar: 'Registrar', resumen: 'Resumen del mes', dashboard: 'Dashboard', fijos: 'Gastos fijos', cuentas: 'Cuentas', credito: 'Tarjetas y deudas', anio: 'Año', historial: 'Historial' };
+// [clave, nombre, icono, nombre corto para el menú del celular]
+const TABS = [['registrar', 'Registrar', ICONS.plus], ['dashboard', 'Dashboard', ICONS.grid, 'Panel'], ['resumen', 'Resumen del mes', ICONS.pie, 'Mes'], ['fijos', 'Fijos', ICONS.check],
   ['cuentas', 'Cuentas', ICONS.wallet], ['credito', 'Deudas', ICONS.card], ['anio', 'Año', ICONS.chart], ['historial', 'Historial', ICONS.list]];
 
 function renderTop() {
@@ -219,9 +222,9 @@ function renderNav() {
   $('#view').dataset.vista = S.view;
   $('#app').classList.toggle('mini', !!S.navMini);
   const t = S.navMini ? 'Expandir menú' : 'Contraer menú';
-  $('#nav').innerHTML = mesNav() + TABS.map(([k, l, ic]) => `<button data-a="tab" data-k="${k}" class="${S.view === k ? 'on' : ''}" aria-label="${l}" title="${l}">${ic}<span class="lbl">${l}</span></button>`).join('') +
+  $('#nav').innerHTML = mesNav() + TABS.map(([k, l, ic, corto]) => `<button data-a="tab" data-k="${k}" class="${S.view === k ? 'on' : ''}" aria-label="${l}" title="${l}">${ic}<span class="lbl"><span class="lg">${l}</span><span class="lc">${corto || l}</span></span></button>`).join('') +
     `<div class="nav-pie"><button class="navtoggle" data-a="navToggle" aria-label="${t}" title="${t}">${ICONS.left}<span class="lbl">Contraer</span></button>
-    <small class="atajos">Atajos: N nuevo · ← → mes · 1-7 secciones</small></div>`;
+    <small class="atajos">Atajos: N nuevo · ← → mes · 1-8 secciones</small></div>`;
 }
 
 function render() {
@@ -232,7 +235,7 @@ function render() {
   const m = S.months[S.mes || nowMes()];
   const scroll = v.scrollTop;
   if (!m || !S.config) { v.innerHTML = '<div class="sk"></div><div class="sk"></div><div class="sk"></div>'; return; }
-  const fn = { registrar: vRegistrar, resumen: vResumen, fijos: vFijos, cuentas: vCuentas, credito: vCredito, anio: vAnio, historial: vHistorial }[S.view];
+  const fn = { registrar: vRegistrar, resumen: vResumen, fijos: vFijos, cuentas: vCuentas, credito: vCredito, dashboard: vDashboard, anio: vAnio, historial: vHistorial }[S.view];
   v.innerHTML = fn(m);
   if (S.view === 'registrar') fitAmt($('#amt'));
   if (S.view !== 'registrar') v.scrollTop = scroll;
@@ -571,7 +574,7 @@ async function cambiarAnio(y) {
   closeSheet();
   if (Number(y) === S.config?.year) return;
   S.anio = Number(y); store.set('anio', S.anio);
-  S.months = {}; S.year = null; S.cuentas = null; S.credito = null; S.mes = null; S.config = null;
+  S.months = {}; S.year = null; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; S.config = null;
   await loadAll(true);
   if (S.config) S.entry.fecha = fechaParaMes(MESES.indexOf(S.mes));
   render();
@@ -739,11 +742,11 @@ document.addEventListener('click', async ev => {
     case 'anioBorrarYa': borrarAnioActual(); break;
     case 'navToggle': S.navMini = !S.navMini; store.set('navmini', S.navMini); render(); break;
     case 'hsort': { const dir = S.hist.col === k ? -S.hist.dir : (k === 'v' || k === 'f' ? -1 : 1); S.hist.col = k; S.hist.dir = dir; refrescarTabla(); break; }
-    case 'tab': S.view = k; $('#view').scrollTop = 0; if (k === 'cuentas') S.cuentas = null; if (k === 'credito') S.credito = null; render(); if (k === 'anio') loadYear(); break;
+    case 'tab': S.view = k; $('#view').scrollTop = 0; if (k === 'cuentas') S.cuentas = null; if (k === 'credito') S.credito = null; S.dash = null; if (k === 'dashboard') S.dash = null; render(); if (k === 'anio') loadYear(); break;
     case 'recargar': await loadAll(true); break;
-    case 'recargarCuentas': S.cuentas = null; S.credito = null; render(); break;
+    case 'recargarCuentas': S.cuentas = null; S.credito = null; S.dash = null; render(); break;
     case 'cuentaDet': sheetCuenta(el.dataset.n); break;
-    case 'saldoSave': try { await api('setOpening', { cuenta: el.dataset.n, valor: Number($('#m-v').value) }); closeSheet(); toast('Saldo inicial guardado ✓'); S.cuentas = null; S.credito = null; loadCuentas(); } catch (e) { toast(e.message, true); } break;
+    case 'saldoSave': try { await api('setOpening', { cuenta: el.dataset.n, valor: Number($('#m-v').value) }); closeSheet(); toast('Saldo inicial guardado ✓'); S.cuentas = null; S.credito = null; S.dash = null; loadCuentas(); } catch (e) { toast(e.message, true); } break;
     case 'prev': case 'next': { const i = MESES.indexOf(S.mes || nowMes()) + (a === 'next' ? 1 : -1); if (i >= 0 && i < 12) { S.entry.fecha = fechaParaMes(i); loadMonth(MESES[i]); } break; }
     case 'settings': sheetSettings(); break;
     case 'closeSheet': closeSheet(); break;
@@ -903,9 +906,9 @@ document.addEventListener('keydown', ev => {
   const t = ev.target, escribiendo = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   if (escribiendo || !S.cfg || !S.config || S.wz?.on || $('#sheet-root .sheet')) return;
   const k = ev.key.toLowerCase();
-  const tabs = ['registrar', 'resumen', 'fijos', 'cuentas', 'credito', 'anio', 'historial'];
+  const tabs = ['registrar', 'dashboard', 'resumen', 'fijos', 'cuentas', 'credito', 'anio', 'historial'];
   if (k === 'n') { ev.preventDefault(); $('#nav [data-k=registrar]')?.click(); $('#amt')?.focus(); }
-  else if (/^[1-7]$/.test(k)) $(`#nav [data-k=${tabs[Number(k) - 1]}]`)?.click();
+  else if (/^[1-8]$/.test(k)) $(`#nav [data-k=${tabs[Number(k) - 1]}]`)?.click();
   else if (k === 'arrowleft' || k === 'arrowright') { const i = MESES.indexOf(S.mes || nowMes()) + (k === 'arrowright' ? 1 : -1); if (i >= 0 && i < 12) { S.entry.fecha = fechaParaMes(i); loadMonth(MESES[i]); } }
 });
 document.addEventListener('change', ev => {
