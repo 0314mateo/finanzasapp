@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '27';
+const APP_VERSION = '28';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -421,7 +421,7 @@ function vResumen(m) {
   if (k.pendientes > 0) alertas.push(['warn', `${short(k.pendientes)} en fijos por pagar`]);
   if (k.ingReal === 0) alertas.push(['warn', 'Aún no registras ingresos reales']);
   const cats = m.cats.filter(c => c.real > 0 || c.pres > 0).sort((a, b) => (b.pres ? b.real / b.pres : 0) - (a.pres ? a.real / a.pres : 0) || b.real - a.real);
-  return `
+  return `${avisoPagos()}
   <div class="card hero"><div class="lbl">Disponible ahora</div>
     <div class="big num ${k.disponible < 0 ? 'neg' : ''}">${money(k.disponible)}</div>
     <div class="sub"><span>Libre tras fijos pendientes <b class="num ${k.libre < 0 ? 'neg' : ''}">${money(k.libre)}</b></span><span>Fijos pendientes <b class="num">${money(k.pendientes)}</b></span></div></div>
@@ -474,7 +474,7 @@ function vFijos(m) {
     const d = diasDesdeHoy(fechaDeDia(S.config.year, MESES.indexOf(m.mes), f.dia));
     return d < 0 ? `<span class="neg">Vencido hace ${-d} d</span>` : d === 0 ? '<span style="color:var(--warn)">Vence hoy</span>' : d <= 3 ? `<span style="color:var(--warn)">Vence en ${d} d</span>` : `Día ${f.dia}`;
   };
-  return `
+  return `${avisoPagos()}
   <div class="card hero"><div class="lbl">Por pagar este mes</div><div class="big num">${money(t.pendiente)}</div>
     <div class="bar ok" style="margin:6px 0 10px"><i style="width:${t.total ? t.pagado / t.total * 100 : 0}%"></i></div>
     <div class="sub"><span>Pagado <b class="num">${money(t.pagado)}</b></span><span><b>${pagados}</b> de ${m.fijos.length} obligaciones</span><span>${pct(m.kpi.pFijos)} del ingreso</span></div></div>
@@ -746,6 +746,25 @@ async function sheetRealinear(auto) {
     ${hay ? `<div class="small dim" style="margin-top:8px">Antes de aplicar, si quieres, descarga una copia desde Ajustes.</div><div style="height:14px"></div><button class="btn" data-a="realinearAplicar">Acomodar ahora</button><div style="height:8px"></div><button class="btn sec" data-a="closeSheet">Ahora no</button>`
       : `<div class="item" style="margin-top:10px">Todo está acomodado ✓</div><div style="height:12px"></div><button class="btn sec" data-a="closeSheet">Cerrar</button>`}`);
 }
+// pagos ya marcados (fijos pagados y aportes a metas): se pasan al mes que les toca, eligiendo cuáles
+async function sheetPagos() {
+  openSheet('<h2>Acomodar pagos y ahorros</h2><div class="sk"></div>');
+  let r; try { r = await api('realignPays', { aplicar: false }); } catch (e) { closeSheet(); return toast(e.message, true); }
+  if (r.yaHecho || (!r.fijos.length && !r.aportes.length)) { openSheet(`<h2>Acomodar pagos y ahorros</h2><div class="item">${r.yaHecho ? 'Ya acomodaste tus pagos ✓' : 'No hay pagos para pasar de mes ✓'}</div><div style="height:12px"></div><button class="btn sec" data-a="closeSheet">Cerrar</button>`); return; }
+  const D = diaMes();
+  const fila = x => `<label class="row item pg-fila"><input type="checkbox" class="pg-ck" data-k="${esc(x.clave)}" ${x.incluido ? 'checked' : ''} style="width:20px;height:20px;flex:none">
+      <span class="grow">${esc(x.concepto || x.meta)}<br><span class="small muted">${x.de} → <b style="color:var(--tx)">${x.a}</b></span></span><b class="num">${money(x.monto)}</b></label>`;
+  openSheet(`<h2>Acomodar pagos y ahorros</h2>
+    <p class="muted small">Tu mes empieza el día ${D}. Lo que pagaste desde el ${D} del mes pasado cuenta para el mes siguiente. Marca lo que quieres pasar; deja sin marcar lo que sí era del mes donde está.</p>
+    ${r.fijos.length ? `<div class="card" style="margin:10px 0"><h3>Gastos fijos pagados</h3>${r.fijos.map(fila).join('')}</div>` : ''}
+    ${r.aportes.length ? `<div class="card" style="margin:10px 0"><h3>Aportes a metas</h3>${r.aportes.map(fila).join('')}</div>` : ''}
+    ${r.conflictos.length ? `<div class="small" style="color:var(--warn)">No se movió: ${r.conflictos.map(x => esc(x.concepto) + ' de ' + x.de).join(', ')} (el mes siguiente ya lo tiene pagado).</div>` : ''}
+    <div class="small dim" style="margin-top:8px">Los saldos de tus cuentas no cambian. Solo se acomoda en qué mes se ve cada pago.</div>
+    <div style="height:14px"></div><button class="btn" data-a="pagosAplicar">Acomodar lo marcado</button><div style="height:8px"></div><button class="btn sec" data-a="closeSheet">Ahora no</button>`);
+}
+function avisoPagos() {
+  return S.config?.pagosPend ? `<button class="card" data-a="pagosVer" style="width:100%;text-align:left;display:block;border-color:var(--warn)"><b>Acomoda tus pagos a tu mes</b><div class="small muted" style="margin-top:2px">Tus fijos pagados y ahorros siguen en el mes del calendario. Toca para pasarlos al mes que les toca.</div></button>` : '';
+}
 function sheetInicio() {
   const y = S.year, ini = y?.inicio || 'Enero';
   openSheet(`<h2>¿Desde qué mes cuentas?</h2>
@@ -881,7 +900,9 @@ document.addEventListener('click', async ev => {
     case 'inicioEditar': sheetInicio(); break;
     case 'periodoEditar': sheetPeriodo(); break;
     case 'realinearVer': sheetRealinear(); break;
-    case 'realinearAplicar': try { const r = await api('realign', { aplicar: true }); closeSheet(); toast('Datos acomodados ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.dashCache = null; store.del('dashc'); await loadAll(true); } catch (e) { toast(e.message, true); } break;
+    case 'pagosVer': sheetPagos(); break;
+    case 'pagosAplicar': try { const excluir = [...document.querySelectorAll('.pg-ck')].filter(x => !x.checked).map(x => x.dataset.k); await api('realignPays', { aplicar: true, excluir }); closeSheet(); toast('Pagos acomodados ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.dashCache = null; store.del('dashc'); await loadAll(true); } catch (e) { toast(e.message, true); } break;
+    case 'realinearAplicar': try { const r = await api('realign', { aplicar: true }); closeSheet(); toast('Datos acomodados ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.dashCache = null; store.del('dashc'); await loadAll(true); if (S.config?.pagosPend) sheetPagos(); } catch (e) { toast(e.message, true); } break;
     case 'periodoGuardar': try { await api('setPeriod', { dia: Number($('#p-d').value) }); closeSheet(); toast('Listo ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; await loadAll(true); S.entry.fecha = fechaParaMes(MESES.indexOf(S.mes || nowMes())); render(); if (diaMes() > 1) sheetRealinear(true); } catch (e) { toast(e.message, true); } break;
     case 'inicioGuardar': try { await api('setStart', { mes: $('#i-m').value }); closeSheet(); toast('Mes de inicio actualizado ✓'); S.year = null; S.months = {}; await loadAll(true); } catch (e) { toast(e.message, true); } break;
     case 'ocioEditar': sheetOcio(); break;

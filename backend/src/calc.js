@@ -148,6 +148,7 @@ export function leerConfig(D, ahora) {
   return {
     year: D.st.year,
     diaMes: D.st.dia || 1,
+    pagosPend: (D.st.dia || 1) > 1 && (D.st.pagos || 1) !== D.st.dia,
     mesActual: MESES[mesCorte(D.st.year, D.st.tz, ahora, D.st.dia) - 1],
     corte: MESES[mesCorte(D.st.year, D.st.tz, ahora, D.st.dia) - 1],
     meses: MESES,

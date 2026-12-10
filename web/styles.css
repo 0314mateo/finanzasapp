@@ -416,3 +416,7 @@ h1,h2,.big,.stat .v,.cr-val,.month b,.nm b,.ptitle{font-family:var(--f-d)}
 .month b{display:flex;flex-direction:column;align-items:center;line-height:1.1}
 .month b em{font-style:normal;font-family:var(--f-b);font-size:10.5px;font-weight:500;color:var(--mu);letter-spacing:0;margin-top:2px}
 .nm .rg{font-size:10.5px;color:var(--mu);margin-top:1px}
+.sheet label.pg-fila{display:flex;align-items:center;gap:12px;cursor:pointer;font-size:14.5px;color:var(--tx);font-weight:500;letter-spacing:0;text-transform:none;margin:0}
+.pg-fila input{accent-color:var(--acc)}
+.pg-fila .small{font-size:12.5px}
+.sheet label{font-size:12.5px;letter-spacing:0;text-transform:none;font-weight:600}

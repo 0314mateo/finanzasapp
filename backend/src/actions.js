@@ -587,6 +587,58 @@ async function realinear(db, uid, req, D) {
   return { ok: true, aplicado: aplicar, ...res };
 }
 
+// Lo ya pagado (gastos fijos marcados «Pagado» y aportes a metas) se registró en el mes del calendario en que se pagó.
+// Con un mes que empieza el día 25, lo pagado desde el 25 es del mes siguiente: aquí se pasa un mes adelante.
+// Se muestra la lista y se pueden dejar afuera los que no (req.excluir = claves). Una sola vez por año (`pagos_alineados`).
+async function realinearPagos(db, uid, req, D) {
+  const dia = D.st.dia || 1;
+  if (dia <= 1) fallo('Primero elige el día en que empieza tu mes');
+  const aplicar = req.aplicar === true, excluir = new Set((Array.isArray(req.excluir) ? req.excluir : []).map(String));
+  const res = { fijos: [], aportes: [], conflictos: [], yaHecho: (D.st.pagos || 1) === dia };
+  if (res.yaHecho) return { ok: true, aplicado: false, ...res };
+  const T = await cargarTodo(db, uid);
+  const stmts = [];
+  const filas = T.fijos.map(x => ({ ...x }));
+  for (let k = 11; k >= 1; k--) {
+    filas.filter(x => x.mes === k && x.estado === 'Pagado').forEach(o => {
+      const clave = 'f:' + o.id;
+      let d = filas.find(x => x.mes === k + 1 && mismoNombre(x.c, o.c));
+      if (d && d.estado === 'Pagado') { res.conflictos.push({ concepto: o.c, de: MESES[k - 1], a: MESES[k] }); return; }
+      if (!d && filas.filter(x => x.mes === k + 1).length >= MAX_FIJOS) { res.conflictos.push({ concepto: o.c, de: MESES[k - 1], a: MESES[k] }); return; }
+      const monto = o.real === null || o.real === undefined ? o.p : o.real;
+      res.fijos.push({ clave, concepto: o.c, de: MESES[k - 1], a: MESES[k], monto, incluido: !excluir.has(clave) });
+      if (excluir.has(clave)) return;
+      if (d) {
+        stmts.push(db.prepare('UPDATE fijos SET estado = ?, real = ?, cuenta = ? WHERE libro = ? AND id = ?').bind('Pagado', o.real, o.cuenta, uid, d.id));
+        d.estado = 'Pagado'; d.real = o.real; d.cuenta = o.cuenta;
+      } else {
+        stmts.push(db.prepare("INSERT INTO fijos (libro, mes, concepto, p, cat, dia, estado, real, cuenta) VALUES (?, ?, ?, ?, ?, ?, 'Pagado', ?, ?)").bind(uid, k + 1, o.c, o.p, o.cat, o.dia, o.real, o.cuenta));
+        filas.push({ mes: k + 1, c: o.c, p: o.p, estado: 'Pagado', real: o.real, cuenta: o.cuenta });
+      }
+      stmts.push(db.prepare("UPDATE fijos SET estado = 'Pendiente', real = NULL WHERE libro = ? AND id = ?").bind(uid, o.id));
+      o.estado = 'Pendiente'; o.real = null;
+    });
+  }
+  const aportes = new Map(); T.metaPlan.forEach((v, key) => aportes.set(key, { ...v }));
+  for (let k = 11; k >= 1; k--) {
+    for (let pos = 0; pos < MAXN.metas; pos++) {
+      const o = aportes.get(k + ':' + pos);
+      if (!o || !(o.real > 0) || !T.metas[pos] || !T.metas[pos].n) continue;
+      const clave = 'a:' + k + ':' + pos;
+      res.aportes.push({ clave, meta: T.metas[pos].n, de: MESES[k - 1], a: MESES[k], monto: o.real, incluido: !excluir.has(clave) });
+      if (excluir.has(clave)) continue;
+      stmts.push(db.prepare("INSERT INTO meta_plan (libro, mes, pos, plan, real, cuenta) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT (libro, mes, pos) DO UPDATE SET real = real + excluded.real, cuenta = CASE WHEN cuenta = '' THEN excluded.cuenta ELSE cuenta END").bind(uid, k + 1, pos, o.real, o.cuenta || ''));
+      stmts.push(db.prepare('UPDATE meta_plan SET real = 0 WHERE libro = ? AND mes = ? AND pos = ?').bind(uid, k, pos));
+      const d = aportes.get((k + 1) + ':' + pos); if (d) d.real += o.real; else aportes.set((k + 1) + ':' + pos, { ...o });
+      o.real = 0;
+    }
+  }
+  res.fijos.reverse(); res.aportes.reverse();
+  stmts.push(db.prepare('UPDATE libros SET pagos_alineados = ? WHERE id = ?').bind(dia, uid));
+  if (aplicar) await db.batch(stmts);
+  return { ok: true, aplicado: aplicar, ...res };
+}
+
 async function marcarAsistente(db, uid, req) {
   if (['hecho', 'omitido', 'pendiente'].indexOf(req.estado) < 0) fallo('Estado no válido');
   await db.prepare('UPDATE libros SET asistente = ? WHERE id = ?').bind(req.estado, uid).run();
@@ -609,7 +661,7 @@ async function libroDeAnio(db, persona, year, crear) {
   if (!crear) fallo('Ese año no existe en tu cuenta');
   if (libros.length >= MAX_ANIOS) fallo('Llegaste al máximo de ' + MAX_ANIOS + ' años');
   const tz = libros.length ? libros[0].tz : 'America/Bogota';
-  const r = await db.prepare("INSERT INTO libros (user_id, year, inicio, asistente, tz, dia_mes, alineado) VALUES (?, ?, 1, 'pendiente', ?, COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1), COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1))").bind(persona, year, tz, persona, persona).run();
+  const r = await db.prepare("INSERT INTO libros (user_id, year, inicio, asistente, tz, dia_mes, alineado, pagos_alineados) VALUES (?, ?, 1, 'pendiente', ?, COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1), COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1), COALESCE((SELECT MAX(dia_mes) FROM libros WHERE user_id = ?), 1))").bind(persona, year, tz, persona, persona, persona).run();
   return r.meta.last_row_id;
 }
 // qué libro usar cuando la app no dice el año: el del año actual si existe, si no el más reciente
@@ -950,7 +1002,7 @@ async function borrarPlanCuotas(db, persona, req) {
 
 // ------------------------------------------------------------------ despachador
 const ESCRIBEN_CON_LISTAS = new Set(['add', 'update', 'setFixed', 'setIncome', 'addIncome', 'addSaving', 'setOpening', 'addFixed', 'editFixed',
-  'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists', 'saveCard', 'saveDebt', 'delCredit', 'addInstallment', 'realign']);
+  'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists', 'saveCard', 'saveDebt', 'delCredit', 'addInstallment', 'realign', 'realignPays']);
 
 export async function despachar(env, persona, req, ahora) {
   const db = env.DB;
@@ -1015,6 +1067,7 @@ export async function despachar(env, persona, req, ahora) {
     case 'delCredit': return borrarCredito(db, uid, req, D);
     case 'addInstallment': return comprarEnCuotas(db, uid, req, D);
     case 'realign': return realinear(db, uid, req, D);
+    case 'realignPays': return realinearPagos(db, uid, req, D);
     default: fallo('Acción desconocida: ' + a);
   }
 }

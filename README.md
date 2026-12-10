@@ -52,3 +52,7 @@ La app abre en el **Dashboard** (se cambia en Ajustes → Pantalla de inicio). S
 
 Al elegir un día de inicio mayor que 1, la app ofrece acomodar lo ya registrado (también en Ajustes → «Acomodar mis datos a mi mes»). Muestra primero qué cambiaría y se aplica al confirmar: cada movimiento pasa al mes que le toca según su fecha, y los ingresos ya recibidos se corren un mes (el sueldo del 25 de noviembre es del mes de diciembre). El corrimiento de ingresos se hace una sola vez por año (columna `alineado`, migración `0005`); los saldos de las cuentas no cambian.
 
+**Acomodar pagos y ahorros** (v28)
+
+Además de ingresos y movimientos, los **gastos fijos ya pagados** y los **aportes a metas** se marcaron en el mes del calendario en que se pagaron. Con un mes que empieza el 25, lo pagado desde el 25 es del mes siguiente. La app lo avisa en Fijos y en el Resumen del mes (y está en Ajustes → «Acomodar pagos y ahorros»): muestra la lista, se puede desmarcar lo que sí era del mes donde está, y se aplica una sola vez por año (columna `pagos_alineados`, migración `0006`). Los saldos de las cuentas no cambian.
+

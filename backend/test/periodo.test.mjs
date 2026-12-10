@@ -103,3 +103,34 @@ test('acomodar: los movimientos pasan al mes que les toca y el sueldo recibido s
   assert.equal(otra.ingresos.length, 0, 'no se corre dos veces');
   assert.equal(ok(await api('month', { mes: 'Diciembre' })).month.ingresos.find(i => i.c === 'Salario').r, 3000000);
 });
+
+test('acomodar pagos: los gastos fijos pagados y los aportes pasan al mes que les toca, eligiendo cuáles (una sola vez)', async () => {
+  const { api } = await nuevo();
+  const c = await cat(api);
+  for (const mes of ['Octubre', 'Noviembre']) {
+    ok(await api('addFixed', { mes, concepto: 'Arriendo', presupuesto: 1000000, categoria: c, dia: 5, alcance: 'este' }));
+    ok(await api('addFixed', { mes, concepto: 'Internet', presupuesto: 90000, categoria: c, dia: 8, alcance: 'este' }));
+    const m = ok(await api('month', { mes })).month;
+    for (const fx of m.fijos) ok(await api('setFixed', { mes, row: fx.row, estado: 'Pagado' }));
+  }
+  const meta = ok(await api('addGoal', { nombre: 'Viaje', objetivo: 1000000, mensual: 0, mes: 'Noviembre', alcance: 'este' }));
+  const metaRow = ok(await api('month', { mes: 'Noviembre' })).month.ahorro.find(a => a.n === 'Viaje');
+  ok(await api('fixSaving', { mes: 'Noviembre', row: metaRow.row, real: 200000 }));
+  await mal(api('realignPays', {}), /Primero elige/);
+  ok(await api('setPeriod', { dia: 25 }));
+  assert.equal(ok(await api('bootstrap')).config.pagosPend, true);
+  const vista = ok(await api('realignPays', { aplicar: false }));
+  assert.equal(vista.fijos.length, 4);
+  assert.equal(vista.aportes.length, 1);
+  assert.equal(ok(await api('month', { mes: 'Diciembre' })).month.fijosTot.pagado, 0, 'la vista previa no cambia nada');
+  const dejar = vista.fijos.find(x => x.concepto === 'Internet' && x.de === 'Octubre').clave;
+  ok(await api('realignPays', { aplicar: true, excluir: [dejar] }));
+  const oct = ok(await api('month', { mes: 'Octubre' })).month, nov = ok(await api('month', { mes: 'Noviembre' })).month, dic = ok(await api('month', { mes: 'Diciembre' })).month;
+  assert.equal(dic.fijosTot.pagado, 1090000, 'lo pagado en noviembre pasa a diciembre');
+  assert.equal(nov.fijosTot.pagado, 1000000, 'lo de octubre pasa a noviembre, menos Internet que se dejó en octubre');
+  assert.equal(oct.fijosTot.pagado, 90000);
+  assert.equal(dic.ahorro.find(a => a.n === 'Viaje').r, 200000);
+  assert.equal(nov.ahorro.find(a => a.n === 'Viaje').r, 0);
+  assert.equal(ok(await api('bootstrap')).config.pagosPend, false);
+  assert.equal(ok(await api('realignPays', { aplicar: true })).yaHecho, true);
+});
