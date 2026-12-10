@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '28';
+const APP_VERSION = '29';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -425,6 +425,7 @@ function vResumen(m) {
   <div class="card hero"><div class="lbl">Disponible ahora</div>
     <div class="big num ${k.disponible < 0 ? 'neg' : ''}">${money(k.disponible)}</div>
     <div class="sub"><span>Libre tras fijos pendientes <b class="num ${k.libre < 0 ? 'neg' : ''}">${money(k.libre)}</b></span><span>Fijos pendientes <b class="num">${money(k.pendientes)}</b></span></div></div>
+  <div style="margin:-4px 2px 12px"><button class="pill" data-a="cuadre">¿Por qué no coincide con mis cuentas?</button></div>
   ${alertas.length ? `<div class="row" style="flex-wrap:wrap;margin:-2px 0 12px;gap:6px">${alertas.map(a => `<span class="pill ${a[0]}" ${a[2] ? `title="${esc(a[2])}"` : ''}>${esc(a[1])}</span>`).join('')}</div>` : ''}
   <div class="grid2 stats3" style="margin-bottom:12px">
     <div class="stat"><div class="k">Ingresos</div><div class="v num">${short(k.ingReal)}</div><div class="s">de ${short(k.ingPres)}</div></div>
@@ -765,6 +766,25 @@ async function sheetPagos() {
 function avisoPagos() {
   return S.config?.pagosPend ? `<button class="card" data-a="pagosVer" style="width:100%;text-align:left;display:block;border-color:var(--warn)"><b>Acomoda tus pagos a tu mes</b><div class="small muted" style="margin-top:2px">Tus fijos pagados y ahorros siguen en el mes del calendario. Toca para pasarlos al mes que les toca.</div></button>` : '';
 }
+// por qué el «disponible» del mes no es igual al saldo de Cuentas
+async function sheetCuadre() {
+  openSheet('<h2>¿Por qué no coincide con Cuentas?</h2><div class="sk"></div>');
+  let q; try { q = (await api('reconcile', { mes: S.mes })).cuadre; } catch (e) { closeSheet(); return toast(e.message, true); }
+  const fila = (t, v, nota, fuerte) => `<div class="item"><div class="row between"><span ${fuerte ? 'style="font-weight:650"' : ''}>${t}</span><b class="num ${v < 0 ? 'neg' : ''}">${v < 0 ? '−' : ''}${money(Math.abs(v))}</b></div>${nota ? `<div class="small muted" style="margin-top:2px">${nota}</div>` : ''}</div>`;
+  const sig = v => Math.abs(v) >= 0.5;
+  openSheet(`<h2>¿Por qué no coincide con Cuentas?</h2>
+    <p class="muted small">«Disponible ahora» es solo de ${esc(q.mes)}: lo que entró menos lo que gastaste y ahorraste en este mes. Tus cuentas suman todo el año. La diferencia sale de estas piezas:</p>
+    ${fila('Disponible de ' + esc(q.mes), q.disponible, 'Lo que ves en el Resumen del mes.')}
+    ${sig(q.ini) ? fila('Saldos con que empezaste', q.ini, 'Lo que ya tenías en cada cuenta al comenzar el año.') : ''}
+    ${sig(q.antes) ? fila('Lo que sobró o faltó de meses anteriores', q.antes, 'Ingresos menos gastos y ahorros de los meses anteriores.') : ''}
+    ${sig(q.despues) ? fila('Meses que vienen', q.despues, 'Movimientos ya registrados en meses posteriores.') : ''}
+    ${sig(q.tarjetas) ? fila('Compras con tarjeta', q.tarjetas, 'Cuentan como gasto, pero todavía no salieron de tus cuentas: la plata sigue ahí hasta que pagues la tarjeta.') : ''}
+    ${sig(q.credito) ? fila('Pagos a tarjetas y deudas, y préstamos', q.credito, 'Pagar una tarjeta o una deuda baja tus cuentas pero no es un gasto; un préstamo recibido las sube.') : ''}
+    ${sig(q.ahorroSinCuenta) ? fila('Ahorros sin cuenta de origen', q.ahorroSinCuenta, 'Aportes a metas que no dices de qué cuenta salieron: restan del disponible, pero ninguna cuenta baja. Asígnales cuenta en la meta para que cuadre.') : ''}
+    ${sig(q.otros) ? fila('Otros ajustes', q.otros, 'Diferencias que no vienen de lo anterior. Si es grande, revisa movimientos sin cuenta.') : ''}
+    <div class="item" style="border-top:2px solid var(--line)"><div class="row between"><b>Saldo en tus cuentas</b><b class="num ${q.saldo < 0 ? 'neg' : ''}" style="font-size:18px">${money(q.saldo)}</b></div></div>
+    <div style="height:14px"></div><button class="btn sec" data-a="closeSheet">Cerrar</button>`);
+}
 function sheetInicio() {
   const y = S.year, ini = y?.inicio || 'Enero';
   openSheet(`<h2>¿Desde qué mes cuentas?</h2>
@@ -901,6 +921,7 @@ document.addEventListener('click', async ev => {
     case 'periodoEditar': sheetPeriodo(); break;
     case 'realinearVer': sheetRealinear(); break;
     case 'pagosVer': sheetPagos(); break;
+    case 'cuadre': sheetCuadre(); break;
     case 'pagosAplicar': try { const excluir = [...document.querySelectorAll('.pg-ck')].filter(x => !x.checked).map(x => x.dataset.k); await api('realignPays', { aplicar: true, excluir }); closeSheet(); toast('Pagos acomodados ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.dashCache = null; store.del('dashc'); await loadAll(true); } catch (e) { toast(e.message, true); } break;
     case 'realinearAplicar': try { const r = await api('realign', { aplicar: true }); closeSheet(); toast('Datos acomodados ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.dashCache = null; store.del('dashc'); await loadAll(true); if (S.config?.pagosPend) sheetPagos(); } catch (e) { toast(e.message, true); } break;
     case 'periodoGuardar': try { await api('setPeriod', { dia: Number($('#p-d').value) }); closeSheet(); toast('Listo ✓'); S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.mes = null; await loadAll(true); S.entry.fecha = fechaParaMes(MESES.indexOf(S.mes || nowMes())); render(); if (diaMes() > 1) sheetRealinear(true); } catch (e) { toast(e.message, true); } break;

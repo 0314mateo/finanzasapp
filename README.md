@@ -56,3 +56,7 @@ Al elegir un día de inicio mayor que 1, la app ofrece acomodar lo ya registrado
 
 Además de ingresos y movimientos, los **gastos fijos ya pagados** y los **aportes a metas** se marcaron en el mes del calendario en que se pagaron. Con un mes que empieza el 25, lo pagado desde el 25 es del mes siguiente. La app lo avisa en Fijos y en el Resumen del mes (y está en Ajustes → «Acomodar pagos y ahorros»): muestra la lista, se puede desmarcar lo que sí era del mes donde está, y se aplica una sola vez por año (columna `pagos_alineados`, migración `0006`). Los saldos de las cuentas no cambian.
 
+**«¿Por qué no coincide con mis cuentas?»** (v29)
+
+En el Resumen del mes, un botón explica pieza por pieza la diferencia entre «Disponible ahora» (solo del mes) y el saldo de Cuentas (todo el año): saldos iniciales, lo que sobró de meses anteriores, compras con tarjeta que aún no salen de las cuentas, pagos de tarjetas y deudas, ahorros sin cuenta de origen y otros ajustes.
+

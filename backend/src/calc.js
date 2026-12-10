@@ -202,6 +202,25 @@ export function leerCuentas(D) {
   return { lista: filas, sin, total };
 }
 
+// ------------------------------------------------------------------ cuadre: «disponible del mes» contra «saldo en cuentas»
+// El disponible es solo del mes (ingresos − gastos − ahorro). El saldo en cuentas suma todo el año: saldos iniciales, otros meses,
+// y lo que se mueve con tarjetas, deudas y préstamos. Esto los concilia pieza por pieza.
+export function leerCuadre(D, k) {
+  const ac = leerCuentas(D);
+  const normales = ac.lista.filter(f => !f.tipo || f.tipo === 'cuenta'), esp = ac.lista.filter(f => f.tipo && f.tipo !== 'cuenta');
+  const saldo = normales.reduce((a, f) => a + f.saldo, 0) + ac.sin.saldo;
+  const memo = {};
+  let antes = 0, despues = 0, delMes = 0;
+  for (let j = 1; j <= 12; j++) { const d = calcMes(D, j, memo).disponible; if (j < k) antes += d; else if (j > k) despues += d; else delMes = d; }
+  const ini = normales.reduce((a, f) => a + f.ini, 0);
+  const tarjetas = esp.filter(f => f.tipo === 'tarjeta').reduce((a, f) => a + f.gas + f.fij + f.aho, 0);   // gastos con tarjeta: cuentan como gasto, pero no salieron de tus cuentas
+  const credito = esp.reduce((a, f) => a + f.env - f.rec, 0);                                               // pagos a tarjetas/deudas (−) y préstamos recibidos o cobrados (+)
+  let ahSin = 0; D.metaPlan.forEach(v => { if (!v.cuenta) ahSin += v.real; });                                // aportes a metas sin cuenta: cuentan como ahorro, pero no bajan ninguna cuenta
+  const esperado = delMes + ini + antes + despues + tarjetas + credito + ahSin;
+  const r2 = x => round2(x);
+  return { mes: MESES[k - 1], disponible: r2(delMes), ini: r2(ini), antes: r2(antes), despues: r2(despues), tarjetas: r2(tarjetas), credito: r2(credito), ahorroSinCuenta: r2(ahSin), otros: r2(saldo - esperado), saldo: r2(saldo) };
+}
+
 // ------------------------------------------------------------------ resumen anual
 export function leerAnio(D, ahora) {
   const corteN = mesCorte(D.st.year, D.st.tz, ahora, D.st.dia);

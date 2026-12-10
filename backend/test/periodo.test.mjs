@@ -134,3 +134,24 @@ test('acomodar pagos: los gastos fijos pagados y los aportes pasan al mes que le
   assert.equal(ok(await api('bootstrap')).config.pagosPend, false);
   assert.equal(ok(await api('realignPays', { aplicar: true })).yaHecho, true);
 });
+
+test('cuadre: el disponible del mes más lo que falta explica el saldo en cuentas', async () => {
+  const { api } = await nuevo();
+  const c = await cat(api);
+  ok(await api('setOpening', { cuenta: 'Banco', valor: 1000000 }));
+  ok(await api('saveCard', { nombre: 'Visa', cupo: 3000000, corte: 15, pago: 30, deuda: 0 }));
+  ok(await api('addIncome', { mes: 'Marzo', concepto: 'Sueldo', real: 2000000, cuenta: 'Banco' }));
+  ok(await api('addIncome', { mes: 'Abril', concepto: 'Sueldo', real: 2000000, cuenta: 'Banco' }));
+  ok(await api('add', { id: id(), concepto: 'mercado', valor: 300000, categoria: c, fecha: f(Y, 3, 10), cuenta: 'Banco' }));
+  ok(await api('add', { id: id(), concepto: 'ropa', valor: 400000, categoria: c, fecha: f(Y, 4, 5), cuenta: 'Visa' }));
+  ok(await api('payCredit', { pos: 10, monto: 150000, cuenta: 'Banco', fecha: f(Y, 4, 8), id: id() }));
+  const q = ok(await api('reconcile', { mes: 'Abril' })).cuadre;
+  assert.equal(q.disponible, 1600000);
+  assert.equal(q.antes, 1700000);
+  assert.equal(q.ini, 1000000);
+  assert.equal(q.tarjetas, 400000);
+  assert.equal(q.credito, -150000);
+  assert.equal(q.otros, 0);
+  const cuentas = ok(await api('accounts')).cuentas;
+  assert.equal(q.saldo, cuentas.lista.find(x => x.n === 'Banco').saldo + cuentas.sin.saldo);
+});

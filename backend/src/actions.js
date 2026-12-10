@@ -1,5 +1,5 @@
 // Acciones de la API. Mismo contrato que tenía Code.gs (Apps Script), pero sobre una base de datos real.
-import { MESES, MAXN, num, txt, hoy, periodo, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, esEsp } from './calc.js';
+import { MESES, MAXN, num, txt, hoy, periodo, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, leerCuadre, esEsp } from './calc.js';
 import { Fallo, fallo, cargarAjustes, cargarListas, cargarTodo, cargarPlanes } from './db.js';
 
 const MAX_FIJOS = 20, MAX_INGRESOS = 10, MAX_MOVS = 400;
@@ -1025,6 +1025,7 @@ export async function despachar(env, persona, req, ahora) {
     }
     case 'month': { const D = await cargarTodo(db, uid); return { ok: true, month: leerMes(D, mesNum(req.mes)) }; }
     case 'year': { const D = await cargarTodo(db, uid); return { ok: true, year: leerAnio(D, ahora) }; }
+    case 'reconcile': { const D = await cargarTodo(db, uid); return { ok: true, cuadre: leerCuadre(D, req.mes ? mesNum(req.mes) : mesNum(leerConfig(D, ahora).mesActual)) }; }
     case 'accounts': { const D = await cargarTodo(db, uid); return { ok: true, cuentas: leerCuentas(D) }; }
     case 'credit': { const D = await cargarTodo(db, uid); return { ok: true, credito: leerCredito(D, await cargarPlanes(db, persona), ahora) }; }
     case 'payCredit': return abonarCredito(db, uid, req);
