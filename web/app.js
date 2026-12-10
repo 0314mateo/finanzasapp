@@ -347,7 +347,8 @@ function fechaLabel(iso) {
 function vRegistrar(m) {
   const e = S.entry, cats = S.config.categorias, v = Number(e.digits || 0);
   const transf = e.tipo === 'Transferencia', cu = hayCuentas();
-  const opcionesCuenta = (sel, vacio, lista) => `<option value="">${vacio}</option>${(lista || ctasGasto()).map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
+  const opcionesCuenta = (sel, vacio, lista) => `<option value="">${vacio}</option>${optsAgrupadas(lista || ctasGasto(), sel)}`;
+  const ayuda = transf && cu ? ayudaTransf(e.cuenta, e.destino) : '';
   return `<div class="reg"><div class="reg-form">
   <label class="amount"><span class="cur num ${v ? '' : 'empty'}"><small>$</small><input id="amt" class="amt num" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" placeholder="0" aria-label="Monto" value="${v ? v.toLocaleString('es-CO') : ''}"></span><small class="hint">Toca el monto para escribirlo</small></label>
   <div class="seg"><button data-a="tipo" data-k="Gasto" class="${!transf ? 'on' : ''}">Gasto</button>
@@ -362,6 +363,7 @@ function vRegistrar(m) {
     <label class="sel"><small>Mes</small><b>${MESES[periodoDe(e.fecha).i]}</b></label>
     ${metasLista().length ? `<label class="sel" style="grid-column:1/-1"><small>Pagar con</small><b>${e.ahorro !== '' && e.ahorro !== undefined && metasLista().find(z => z.i === Number(e.ahorro)) ? 'Ahorro: ' + esc(metasLista().find(z => z.i === Number(e.ahorro)).n) : 'Mi ingreso del mes'}</b><select data-a="ahorro"><option value="">Mi ingreso del mes</option>${metasLista().map(z => `<option value="${z.i}" ${String(z.i) === String(e.ahorro) ? 'selected' : ''}>Ahorro: ${esc(z.n)}</option>`).join('')}</select></label>` : ''}`}
   </div>
+  ${ayuda ? `<div class="small muted" style="margin:-4px 2px 8px">${ayuda}</div>` : ''}
   ${!transf && e.ahorro !== '' && e.ahorro !== undefined ? `<div class="small muted" style="margin:-4px 2px 8px">Cuenta como gasto del mes y se descuenta de la meta. No baja tu «Disponible ahora», porque no sale de lo que ingresó este mes.${cu ? ' Elige la cuenta donde está ese dinero; si el ahorro está fuera de tus cuentas, déjala en «Sin cuenta».' : ''}</div>` : ''}
   <input class="field" data-a="concepto" placeholder="${transf ? 'Concepto (opcional)' : 'Concepto (opcional)'}" maxlength="80" value="${esc(e.concepto)}" autocomplete="off">
   <button class="btn" style="margin-top:14px" data-a="guardar" ${puedeGuardar() ? '' : 'disabled'}>${transf ? 'Registrar transferencia' : 'Guardar gasto'}</button>
@@ -376,6 +378,29 @@ function puedeGuardar() {
 }
 const ctasGasto = () => S.config?.cuentasGasto || S.config?.cuentas || [];      // para pagar: cuentas y tarjetas
 const ctasTodas = () => S.config?.cuentasTodas || S.config?.cuentas || [];      // para mover plata entre cuentas
+// tipo de cada cuenta (cuenta | tarjeta | cobrar | deuda), para agrupar las listas y explicar las transferencias
+const tipoCuenta = n => (S.config?.especiales || []).find(z => z.n === n)?.tipo || 'cuenta';
+const GRUPOS_CTA = [['cuenta', 'Mis cuentas'], ['tarjeta', 'Tarjetas'], ['cobrar', 'Me deben'], ['deuda', 'Yo debo']];
+function optsAgrupadas(lista, sel) {
+  const opt = c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`;
+  const por = {}; lista.forEach(c => (por[tipoCuenta(c)] ||= []).push(c));
+  const grupos = GRUPOS_CTA.filter(([k]) => por[k]?.length);
+  if (grupos.length <= 1) return lista.map(opt).join('');
+  return grupos.map(([k, l]) => `<optgroup label="${l}">${por[k].map(opt).join('')}</optgroup>`).join('');
+}
+function ayudaTransf(de, a) {
+  if (!de || !a || de === a) return '';
+  const td = tipoCuenta(de), ta = tipoCuenta(a), D = esc(de), A = esc(a);
+  if (td === 'cuenta' && ta === 'cuenta') return '';
+  if (td === 'cuenta' && ta === 'tarjeta') return `Pago de la tarjeta ${A}: baja lo que debes en ella. No cuenta como gasto, porque las compras ya contaron.`;
+  if (td === 'cuenta' && ta === 'deuda') return `Abono a ${A}: baja lo que le debes. No cuenta como gasto.`;
+  if (td === 'cuenta' && ta === 'cobrar') return `Le prestas plata a ${A}: sale de ${D} y sube lo que ${A} te debe.`;
+  if (td === 'cobrar' && ta === 'cuenta') return `${D} te devuelve plata: entra a ${A} y baja lo que te debe.`;
+  if (td === 'deuda' && ta === 'cuenta') return `Te prestan plata: entra a ${A} y sube lo que le debes a ${D}.`;
+  if (td === 'tarjeta' && ta === 'cuenta') return `Avance con la tarjeta ${D}: entra a ${A} y sube lo que debes en la tarjeta.`;
+  if (td === 'tarjeta' && ta === 'cobrar') return `Le prestas a ${A} con la tarjeta ${D}: sube lo que debes en la tarjeta y lo que ${A} te debe.`;
+  return `Ojo: ninguno de los dos lados es una cuenta tuya. Normalmente la plata sale de una cuenta tuya o entra a una.`;
+}
 const hayCuentas = () => !!S.config?.cuentasListas && ctasTodas().length >= 2;
 const cuentaField = (id, val, label, lista) => S.config?.cuentasListas && (lista || S.config.cuentas).length
   ? `<label>${label}</label><select class="field" id="${id}"><option value="">Sin cuenta</option>${(lista || S.config.cuentas).map(c => `<option ${c === val ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : '';
@@ -831,9 +856,9 @@ function sheetEditar(row) {
     <label>Valor</label><input class="field num" id="e-v" type="number" inputmode="numeric" value="${x.v}">
     <div class="grid2"><div><label>Categoría</label><select class="field" id="e-cat">${cfg.categorias.map(c => `<option ${c.n === x.cat ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select></div>
     <div><label>Fecha</label><input class="field" id="e-f" type="date" value="${x.f}"></div>
-    <div><label>Cuenta${cfg.cuentasListas ? ' / origen' : ''}</label><select class="field" id="e-cu"><option value="">Sin cuenta</option>${ctasTodas().map(c => `<option ${c === x.cuenta ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+    <div><label>Cuenta${cfg.cuentasListas ? ' / origen' : ''}</label><select class="field" id="e-cu"><option value="">Sin cuenta</option>${optsAgrupadas(ctasTodas(), x.cuenta)}</select></div>
     <div><label>Tipo</label><select class="field" id="e-t">${cfg.tipos.map(c => `<option ${c === x.tipo ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div></div>
-    ${cfg.cuentasListas ? `<div id="e-dw" style="${x.tipo === 'Transferencia' ? '' : 'display:none'}"><label>Cuenta destino (la que recibe)</label><select class="field" id="e-d"><option value="">Elegir…</option>${ctasTodas().map(c => `<option ${c === x.destino ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
+    ${cfg.cuentasListas ? `<div id="e-dw" style="${x.tipo === 'Transferencia' ? '' : 'display:none'}"><label>Cuenta destino (la que recibe)</label><select class="field" id="e-d"><option value="">Elegir…</option>${optsAgrupadas(ctasTodas(), x.destino)}</select></div>` : ''}
     <div style="height:18px"></div><button class="btn" data-a="editSave" data-row="${x.row}">Guardar cambios</button>
     <div style="height:10px"></div><button class="btn danger" data-a="editDel" data-row="${x.row}">Eliminar movimiento</button>`);
 }
