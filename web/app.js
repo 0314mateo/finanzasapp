@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '23';
+const APP_VERSION = '24';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -29,6 +29,7 @@ const ICONS = {
   chev: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   tick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h3"/></svg>',
+  dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="18.5" cy="12" r="1.9"/></svg>',
   grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="9" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="15.5" width="7" height="5" rx="2"/></svg>',
   wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1.2"/></svg>',
   swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
@@ -41,7 +42,7 @@ function aplicarTema() {
   let t = 'auto'; try { t = JSON.parse(localStorage.getItem('fin.tema')) || 'auto'; } catch { /* sin preferencia */ }
   if (t === 'auto') delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema = t;
   const claro = t === 'claro' || (t === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
-  const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = claro ? '#f5f6f8' : '#0d0f13';
+  const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = claro ? '#eceff5' : '#0e1018';
 }
 aplicarTema();
 try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', aplicarTema); } catch { /* navegador antiguo */ }
@@ -199,12 +200,18 @@ const TITULOS = { registrar: 'Registrar', resumen: 'Resumen del mes', dashboard:
 const TABS = [['registrar', 'Registrar', ICONS.plus], ['dashboard', 'Dashboard', ICONS.grid, 'Panel'], ['resumen', 'Resumen del mes', ICONS.pie, 'Mes'], ['fijos', 'Fijos', ICONS.check],
   ['cuentas', 'Cuentas', ICONS.wallet], ['credito', 'Deudas', ICONS.card], ['anio', 'Año', ICONS.chart], ['historial', 'Historial', ICONS.list]];
 
+// vistas que hablan de todo el año: en el celular la cabecera muestra su título y el año, no el mes
+const VISTAS_ANIO = ['dashboard', 'cuentas', 'credito', 'anio'];
+const VISTAS_MAS = ['cuentas', 'credito', 'anio', 'historial'];
 function renderTop() {
   const m = S.mes || nowMes(), yr = S.config?.year || new Date().getFullYear();
   const i = MESES.indexOf(m);
   const pend = S.queue.length;
+  const delAnio = VISTAS_ANIO.includes(S.view);
+  $('#top').dataset.y = delAnio ? '1' : '';
   $('#top').innerHTML = `
-    <h1 class="ptitle">${TITULOS[S.view] || ''}<small>${m} ${yr}</small></h1>
+    <h1 class="ptitle">${TITULOS[S.view] || ''}<small>${delAnio ? yr : m + ' ' + yr}</small></h1>
+    ${delAnio ? `<button class="anio-btn y-top" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button>` : ''}
     <button class="ibtn mes-top" data-a="prev" aria-label="Mes anterior" ${i <= 0 ? 'disabled style="opacity:.3"' : ''}>${ICONS.left}</button>
     <div class="month mes-top"><b>${m}</b><button class="anio-btn" data-a="anioMenu" aria-label="Cambiar de año">${yr}${ICONS.chev}</button></div>
     <button class="ibtn mes-top" data-a="next" aria-label="Mes siguiente" ${i >= 11 ? 'disabled style="opacity:.3"' : ''}>${ICONS.right}</button>
@@ -223,6 +230,7 @@ function renderNav() {
   $('#app').classList.toggle('mini', !!S.navMini);
   const t = S.navMini ? 'Expandir menú' : 'Contraer menú';
   $('#nav').innerHTML = mesNav() + TABS.map(([k, l, ic, corto]) => `<button data-a="tab" data-k="${k}" class="${S.view === k ? 'on' : ''}" aria-label="${l}" title="${l}">${ic}<span class="lbl"><span class="lg">${l}</span><span class="lc">${corto || l}</span></span></button>`).join('') +
+    `<button class="mas-btn ${VISTAS_MAS.includes(S.view) ? 'on' : ''}" data-a="mas" aria-label="Más secciones">${ICONS.dots}<span class="lbl"><span class="lg">Más</span><span class="lc">Más</span></span></button>` +
     `<div class="nav-pie"><button class="navtoggle" data-a="navToggle" aria-label="${t}" title="${t}">${ICONS.left}<span class="lbl">Contraer</span></button>
     <small class="atajos">Atajos: N nuevo · ← → mes · 1-8 secciones</small></div>`;
 }
@@ -436,7 +444,7 @@ function vFijos(m) {
   <div class="card hero"><div class="lbl">Por pagar este mes</div><div class="big num">${money(t.pendiente)}</div>
     <div class="bar ok" style="margin:6px 0 10px"><i style="width:${t.total ? t.pagado / t.total * 100 : 0}%"></i></div>
     <div class="sub"><span>Pagado <b class="num">${money(t.pagado)}</b></span><span><b>${pagados}</b> de ${m.fijos.length} obligaciones</span><span>${pct(m.kpi.pFijos)} del ingreso</span></div></div>
-  <div class="card" style="padding:6px 16px">${fijos.length ? fijos.map(f => `
+  <div class="card fijos-lista" style="padding:6px 16px">${fijos.length ? fijos.map(f => `
     <button class="mv" data-a="fijo" data-row="${f.row}"><span class="check ${f.estado === 'Pagado' ? 'on' : ''}">${ICONS.tick}</span>
       <div class="grow"><div class="t ell ${f.estado === 'Pagado' ? 'muted' : ''}" style="${f.estado === 'Pagado' ? 'text-decoration:line-through;text-decoration-color:var(--dim)' : ''}">${esc(f.c)}</div>
       <div class="small muted ell"><i class="dot" style="background:${catColor(f.cat)};margin-right:5px"></i>${esc(f.cat)} · ${badge(f)}</div></div>
@@ -463,9 +471,9 @@ function vCuentas() {
   ${otras.length ? `<button class="card" style="width:100%;text-align:left;display:block" data-a="tab" data-k="credito"><div class="row between"><b>Tarjetas y deudas</b><span class="small muted">Ver →</span></div>
     <div class="row between small muted wrapx" style="margin-top:8px"><span>Tarjetas <b class="num neg">${money(tarj)}</b></span><span>Deudas <b class="num neg">${money(deu)}</b></span><span>Te deben <b class="num pos">${money(cob)}</b></span></div>
     <div class="row between" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><span class="muted">Patrimonio neto</span><b class="num ${c.total.saldo < 0 ? 'neg' : ''}">${money(c.total.saldo)}</b></div></button>` : ''}
-  ${propias.map(a => `<button class="card" style="width:100%;text-align:left;display:block" data-a="cuentaDet" data-n="${esc(a.n)}">
+  <div class="cta-grid">${propias.map(a => `<button class="card" style="width:100%;text-align:left;display:block" data-a="cuentaDet" data-n="${esc(a.n)}">
       <div class="row between"><b style="font-size:16px">${esc(a.n)}</b><span class="num ${a.saldo < 0 ? 'neg' : ''}" style="font-size:20px;font-weight:700">${money(a.saldo)}</span></div>
-      <div class="row between small muted" style="margin-top:8px"><span>Inicial <b class="num" style="color:var(--tx)">${short(a.ini)}</b></span><span>Entró <b class="num pos">+${short(entro(a))}</b></span><span>Salió <b class="num neg">−${short(salio(a))}</b></span></div></button>`).join('')}
+      <div class="row between small muted" style="margin-top:8px"><span>Inicial <b class="num" style="color:var(--tx)">${short(a.ini)}</b></span><span>Entró <b class="num pos">+${short(entro(a))}</b></span><span>Salió <b class="num neg">−${short(salio(a))}</b></span></div></button>`).join('')}</div>
   ${Math.abs(c.sin.ing) + Math.abs(c.sin.gas) + Math.abs(c.sin.fij) + Math.abs(c.sin.aho) > 0.5 ? `<div class="card small muted">Hay movimientos sin cuenta asignada: entró ${money(c.sin.ing)} · salió ${money(c.sin.gas + c.sin.fij + c.sin.aho)}. Asígnales cuenta desde el Historial para que los saldos sean exactos.</div>` : ''}
   <p class="small dim" style="margin:6px 4px">Toca una cuenta para ver el detalle o cambiar su saldo inicial. Los saldos se calculan con todo el año.</p>`;
 }
@@ -499,8 +507,8 @@ function vAnio() {
     <div class="stat"><div class="k">Ahorro real</div><div class="v num">${short(k.ahReal)}</div><div class="s">de ${short(k.ahPres)} presup.</div></div>
     <div class="stat"><div class="k">Fijos pendientes</div><div class="v num">${short(k.pendientes)}</div><div class="s">libre ${short(k.libre)}</div></div></div>
   <div class="cols"><div class="col">
-  <div class="card"><h3>Mes a mes <span class="row" style="gap:10px"><span><i class="dot" style="background:var(--ing)"></i> Ingresos</span><span><i class="dot" style="background:var(--acc)"></i> Gastos</span><span><i class="dot" style="background:var(--aho)"></i> Ahorro</span></span></h3>
-    ${groupedBars(ms, ['ingReal', 'gastReal', 'ahReal'], ['var(--ing)', 'var(--acc)', 'var(--aho)'], ['Ingresos', 'Gastos', 'Ahorro'])}</div>
+  <div class="card"><h3>Mes a mes <span class="row" style="gap:10px"><span><i class="dot" style="background:var(--ing)"></i> Ingresos</span><span><i class="dot" style="background:var(--gas)"></i> Gastos</span><span><i class="dot" style="background:var(--aho)"></i> Ahorro</span></span></h3>
+    ${groupedBars(ms, ['ingReal', 'gastReal', 'ahReal'], ['var(--ing)', 'var(--gas)', 'var(--aho)'], ['Ingresos', 'Gastos', 'Ahorro'])}</div>
   <div class="card"><h3>Tasa de ahorro mensual</h3>${ms.some(m => m.pAhorro > 0) ? sparkline(ms.map(m => Math.max(0, m.pAhorro)), undefined, undefined, undefined, ms.map(m => m.mes)) : vacio('Aún no hay ahorro en estos meses.<br>Cuando hagas un aporte a una meta, aparece aquí.', ['Ir a ahorro e inversión', 'resumen'])}</div>
   <div class="card"><h3>Metas hasta diciembre <span>${pct(k.cumplimiento)}</span></h3>
     ${y.metas.map(g => `<div class="item"><div class="row between"><b style="font-weight:600">${esc(g.n)}</b><span class="num small muted">${short(g.acum)} / ${short(g.obj)}</span></div>
@@ -740,9 +748,10 @@ document.addEventListener('click', async ev => {
     case 'anioCrear': crearAnio(k); break;
     case 'anioBorrar': sheetAnios('borrar'); break;
     case 'anioBorrarYa': borrarAnioActual(); break;
+    case 'mas': openSheet(`<h2>Más secciones</h2><div class="mas-grid">${TABS.filter(t => VISTAS_MAS.includes(t[0])).map(([kk, l, ic]) => `<button class="mas-it ${S.view === kk ? 'on' : ''}" data-a="tab" data-k="${kk}">${ic}<span>${l}</span></button>`).join('')}</div>`); break;
     case 'navToggle': S.navMini = !S.navMini; store.set('navmini', S.navMini); render(); break;
     case 'hsort': { const dir = S.hist.col === k ? -S.hist.dir : (k === 'v' || k === 'f' ? -1 : 1); S.hist.col = k; S.hist.dir = dir; refrescarTabla(); break; }
-    case 'tab': S.view = k; $('#view').scrollTop = 0; if (k === 'cuentas') S.cuentas = null; if (k === 'credito') S.credito = null; S.dash = null; if (k === 'dashboard') S.dash = null; render(); if (k === 'anio') loadYear(); break;
+    case 'tab': closeSheet(); S.view = k; $('#view').scrollTop = 0; if (k === 'cuentas') S.cuentas = null; if (k === 'credito') S.credito = null; S.dash = null; if (k === 'dashboard') S.dash = null; render(); if (k === 'anio') loadYear(); break;
     case 'recargar': await loadAll(true); break;
     case 'recargarCuentas': S.cuentas = null; S.credito = null; S.dash = null; render(); break;
     case 'cuentaDet': sheetCuenta(el.dataset.n); break;

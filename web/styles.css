@@ -1,32 +1,39 @@
+@font-face{font-family:"Bricolage";src:url(fonts/display.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:"Instrument";src:url(fonts/body.woff2) format("woff2");font-weight:400 700;font-display:swap}
+/* ---------- identidad v24: «libro contable moderno» ---------- */
 :root{
-  --bg:#0d0f13; --s1:#14171d; --s2:#1a1e26; --s3:#212631; --line:#262b36;
-  --tx:#e9ecf1; --mu:#8d96a6; --dim:#5d6575;
-  --acc:#f46524; --acc-d:#1d0f08; --ing:#8bc34a; --aho:#8fb0c9; --ocio:#26a69a; --warn:#f7cb4d; --bad:#ef5350;
-  --grid:#1d222c; --bar:#7d8798; --on-acc:#1d0f08; --acc-bg:#1d0f08; --hero-a:#1a1e26; --hero-b:#14171d; --nav-bg:rgba(13,15,19,.92);
-  --p-warn:#3a2d0d; --p-bad:#3a1514; --p-bad-tx:#ff8a80; --p-ok:#16301b; --p-ok-tx:#a5d66f; --scrim:rgba(0,0,0,.55);
+  --bg:#0e1018; --s1:#151927; --s2:#1b2033; --s3:#242a40; --line:#252b41;
+  --tx:#e8ebf7; --mu:#98a0bb; --dim:#626a86;
+  --acc:#8c9bff; --on-acc:#0e1018; --acc-bg:#1f2547; --amber:#f0b429;
+  --ing:#3fb596; --ing-tx:#5fd0b0; --gas:#e8702e; --aho:#7585f2; --ocio:#26a69a; --warn:#f0b429; --bad:#ff7a70;
+  --grid:#1d2236; --bar:#7d86a3; --hero-a:#1b2090; --hero-b:#2634b8; --nav-bg:rgba(14,16,24,.94);
+  --hero-tx:#fff; --hero-mu:rgba(255,255,255,.72); --hero-line:rgba(255,255,255,.16); --hero-neg:#ffc1b6; --hero-pos:#a8f0d6;
+  --p-warn:#3a2d0d; --p-bad:#3a1816; --p-bad-tx:#ff9a90; --p-ok:#12302a; --p-ok-tx:#7fe0c0; --scrim:rgba(0,0,0,.55);
   color-scheme:dark;
   --r:16px; --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
+  --f-d:"Bricolage",ui-rounded,"Segoe UI",system-ui,sans-serif; --f-b:"Instrument",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
-/* ---------- modo claro: automático según el sistema, o fijado en Ajustes ---------- */
 :root[data-tema=claro]{
-  --bg:#f4f5f8; --s1:#ffffff; --s2:#eef0f4; --s3:#e2e6ed; --line:#dadfe7;
-  --tx:#14171d; --mu:#566070; --dim:#8791a1;
-  --acc:#d4500f; --on-acc:#ffffff; --acc-bg:#fdeadf; --ing:#3f8a1a; --aho:#4d7fa6; --ocio:#00897b; --warn:#a86a00; --bad:#d32f2f;
-  --grid:#e6e9ef; --bar:#8a94a4; --hero-a:#ffffff; --hero-b:#f3f5f9; --nav-bg:rgba(255,255,255,.92);
-  --p-warn:#fff0c9; --p-bad:#fde4e2; --p-bad-tx:#b3261e; --p-ok:#e2f3d6; --p-ok-tx:#2f6a10; --scrim:rgba(20,23,29,.35); color-scheme:light;
+  --bg:#eceff5; --s1:#ffffff; --s2:#f1f3f9; --s3:#e3e7f1; --line:#dde2ee;
+  --tx:#121c3a; --mu:#566083; --dim:#8a93b0;
+  --acc:#2a3cd0; --on-acc:#ffffff; --acc-bg:#e6e9fb;
+  --ing:#1a9a84; --ing-tx:#12806d; --gas:#e0661a; --aho:#3d55d6; --ocio:#00897b; --warn:#9a6700; --bad:#d3342a;
+  --grid:#e6e9f2; --bar:#8a94b0; --hero-a:#2a3cd0; --hero-b:#1f2ca8; --nav-bg:rgba(255,255,255,.94);
+  --p-warn:#fff0c9; --p-bad:#fde4e2; --p-bad-tx:#b3261e; --p-ok:#dcf3ec; --p-ok-tx:#116a58; --scrim:rgba(18,28,58,.35); color-scheme:light;
 }
 @media (prefers-color-scheme:light){
   :root:not([data-tema=oscuro]){
-    --bg:#f4f5f8; --s1:#ffffff; --s2:#eef0f4; --s3:#e2e6ed; --line:#dadfe7;
-    --tx:#14171d; --mu:#566070; --dim:#8791a1;
-    --acc:#d4500f; --on-acc:#ffffff; --acc-bg:#fdeadf; --ing:#3f8a1a; --aho:#4d7fa6; --ocio:#00897b; --warn:#a86a00; --bad:#d32f2f;
-    --grid:#e6e9ef; --bar:#8a94a4; --hero-a:#ffffff; --hero-b:#f3f5f9; --nav-bg:rgba(255,255,255,.92);
-    --p-warn:#fff0c9; --p-bad:#fde4e2; --p-bad-tx:#b3261e; --p-ok:#e2f3d6; --p-ok-tx:#2f6a10; --scrim:rgba(20,23,29,.35); color-scheme:light;
+    --bg:#eceff5; --s1:#ffffff; --s2:#f1f3f9; --s3:#e3e7f1; --line:#dde2ee;
+    --tx:#121c3a; --mu:#566083; --dim:#8a93b0;
+    --acc:#2a3cd0; --on-acc:#ffffff; --acc-bg:#e6e9fb;
+    --ing:#1a9a84; --ing-tx:#12806d; --gas:#e0661a; --aho:#3d55d6; --ocio:#00897b; --warn:#9a6700; --bad:#d3342a;
+    --grid:#e6e9f2; --bar:#8a94b0; --hero-a:#2a3cd0; --hero-b:#1f2ca8; --nav-bg:rgba(255,255,255,.94);
+    --p-warn:#fff0c9; --p-bad:#fde4e2; --p-bad-tx:#b3261e; --p-ok:#dcf3ec; --p-ok-tx:#116a58; --scrim:rgba(18,28,58,.35); color-scheme:light;
   }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);
-  font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  font:15px/1.4 var(--f-b);
   -webkit-font-smoothing:antialiased;overscroll-behavior:none}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none}
@@ -302,3 +309,98 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible,.field:focus-visib
   #nav .lbl .lc{display:none}
   #nav button{font-size:14.5px}
 }
+
+
+/* =====================================================================
+   v24 · identidad: libro contable moderno
+   Lo memorable: la tarjeta principal en ultramar con renglones de libro.
+   Todo lo demás se queda quieto: tarjetas blancas, líneas finas, frases en minúscula.
+   ===================================================================== */
+.pos{color:var(--ing-tx)}
+h1,h2,.big,.stat .v,.cr-val,.month b,.nm b,.ptitle{font-family:var(--f-d)}
+.num{font-feature-settings:"tnum" 1,"lnum" 1}
+.card{border-radius:18px}
+.card h3,.cr-h{text-transform:none;letter-spacing:0;font-size:14px;font-weight:650;color:var(--tx);font-family:var(--f-d)}
+.card h3 span{font-family:var(--f-b);color:var(--mu);font-size:12.5px}
+.cr-h{margin:20px 2px 10px}
+.stat .k{text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:500}
+.stat{border-radius:16px}
+.stat .v{font-weight:650;letter-spacing:-.02em}
+.day{text-transform:none;letter-spacing:0;font-size:13px;font-family:var(--f-d)}
+.sel small{text-transform:none;letter-spacing:0;font-size:10.5px}
+
+/* tarjeta principal */
+.hero{border:0;color:var(--hero-tx);padding:22px 20px 18px;border-radius:22px;
+  background:
+    repeating-linear-gradient(180deg,transparent 0 31px,var(--hero-line) 31px 32px),
+    linear-gradient(155deg,var(--hero-b),var(--hero-a));
+  box-shadow:0 10px 30px -12px rgba(30,40,160,.55)}
+.hero::after{content:"";position:absolute;top:0;bottom:0;left:22px;width:1px;background:rgba(240,180,41,.55);pointer-events:none}
+.hero .lbl{color:var(--hero-mu);font-size:13.5px;font-weight:500;padding-left:14px}
+.hero .big{font-size:42px;font-weight:700;letter-spacing:-.035em;margin:4px 0 14px;padding-left:14px;line-height:1.05}
+.hero .big.neg,.hero .neg{color:var(--hero-neg)}
+.hero .pos{color:var(--hero-pos)}
+.hero .sub{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:12px 14px;padding:12px 0 0 14px;border-top:1px solid var(--hero-line);color:var(--hero-mu);font-size:12.5px}
+.hero .sub span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.hero .sub b{order:-1;color:var(--hero-tx);font-family:var(--f-d);font-size:17px;font-weight:650;letter-spacing:-.01em}
+.hero .sub b.neg{color:var(--hero-neg)} .hero .sub b.pos{color:var(--hero-pos)}
+.hero a{color:#fff}
+
+/* cabecera */
+.month b{font-size:19px;font-weight:700;letter-spacing:-.02em}
+.ptitle{font-weight:700;letter-spacing:-.025em}
+.anio-btn{background:var(--s1);border:1px solid var(--line);color:var(--tx)}
+.y-top{display:none}
+#top[data-y="1"] .ptitle{display:block;flex:1;margin:0;font-size:24px;line-height:1.1}
+#top[data-y="1"] .ptitle small{display:none}
+#top[data-y="1"] .y-top{display:inline-flex;margin:0 2px}
+#top[data-y="1"] .mes-top{display:none}
+#top{align-items:center}
+
+/* menú inferior del celular: 4 principales + Más */
+#nav{padding:8px 10px calc(var(--safe-b) + 8px);gap:2px}
+#nav button{position:relative;gap:4px;padding:8px 0 6px;font-size:11px;font-weight:600;color:var(--dim)}
+#nav button svg{width:24px;height:24px}
+#nav button.on{color:var(--acc)}
+#nav button.on::before{content:"";position:absolute;top:-9px;left:50%;width:26px;height:3px;margin-left:-13px;border-radius:0 0 3px 3px;background:var(--amber)}
+#nav button[data-k=cuentas],#nav button[data-k=credito],#nav button[data-k=anio],#nav button[data-k=historial]{display:none}
+.mas-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.mas-it{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:16px;border-radius:16px;background:var(--s2);border:1px solid var(--line);font-family:var(--f-d);font-weight:650;font-size:15px;text-align:left}
+.mas-it svg{width:26px;height:26px;color:var(--acc)}
+.mas-it.on{background:var(--acc-bg);border-color:var(--acc)}
+.btn{font-family:var(--f-d);letter-spacing:0}
+.amount .cur{font-family:var(--f-d)}
+.check.on{background:var(--ing);border-color:var(--ing)}
+
+/* escritorio */
+@media (min-width:900px){
+  #nav button[data-k=cuentas],#nav button[data-k=credito],#nav button[data-k=anio],#nav button[data-k=historial]{display:flex}
+  #nav .mas-btn{display:none}
+  #nav button.on::before{top:50%;left:0;width:3px;height:22px;margin:-11px 0 0 0;border-radius:0 3px 3px 0}
+  #nav button.on{background:var(--acc-bg)}
+  #nav::before{font-family:var(--f-d);font-size:22px;font-weight:800;letter-spacing:-.03em;color:var(--acc)}
+  #top[data-y="1"] .y-top{display:none}
+  #top[data-y="1"] .ptitle small{display:inline}
+  .ptitle{font-size:30px}
+  .hero{padding:26px 28px 22px}
+  .hero::after{left:30px}
+  .hero .lbl,.hero .big,.hero .sub{padding-left:18px}
+  .hero .big{font-size:56px}
+  .hero .sub b{font-size:20px}
+  /* páginas de una sola columna: que no queden anchas y vacías */
+  #view[data-vista=fijos] .fijos-lista{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
+  #view[data-vista=cuentas] .cta-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;align-items:start}
+  #view[data-vista=cuentas] .cta-grid .card{margin-bottom:0}
+}
+@media (min-width:1500px){ .hero .big{font-size:62px} }
+@media (min-width:900px){ .fijos-lista .mv:nth-child(2){border-top:0;padding-top:0} .fijos-lista .mv:first-child{padding-top:0} }
+/* pantallas anchas: el número a la izquierda, los datos de apoyo a la derecha */
+@media (min-width:900px){
+  .hero{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);column-gap:56px;align-items:end}
+  .hero .lbl,.hero .big{grid-column:1}
+  .hero .big{margin-bottom:0}
+  .hero .sub{grid-column:2;grid-row:1 / span 2;align-self:end;border-top:0;padding:0 0 4px 36px;border-left:1px solid var(--hero-line);margin-left:0}
+  .hero .bar{grid-column:1 / -1;margin:16px 0 14px 18px !important}
+  .hero > :not(.lbl):not(.big):not(.sub):not(.bar){grid-column:1 / -1}
+}
+@media (min-width:900px){ #nav button{font-size:14.5px;font-weight:550;padding:12px 14px;color:var(--mu)} #nav button.on{color:var(--acc);font-weight:650} #nav button:hover{color:var(--tx)} }
