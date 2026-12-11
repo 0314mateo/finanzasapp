@@ -75,3 +75,10 @@ test('una transferencia puede sacar plata de una meta y devolverla, sin tocar el
   ok(await c.api('delete', { year: 2026, mes: 'Diciembre', row: r.row }));
   assert.deepEqual(ok(await c.api('month', { year: 2026, mes: 'Diciembre' })).month.ahorro.map(a => a.r), ah0);
 });
+
+test('el número de versión que ve la persona coincide con el del caché y el del paquete', () => {
+  const app = readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8').match(/APP_VERSION = '(\d+)'/)[1];
+  const sw = readFileSync(new URL('../../web/sw.js', import.meta.url), 'utf8').match(/finanzas-v(\d+)'/)[1];
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version.split('.')[0];
+  assert.equal(app, sw); assert.equal(app, pkg);
+});
