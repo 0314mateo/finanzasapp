@@ -122,7 +122,10 @@ test('ahorro: aportes, gasto pagado con ahorro, editar y borrar', async () => {
   ok(await c.api('delete', { mes: 'Junio', row: g.row }));
   assert.equal(ok(await c.api('month', { mes: 'Junio' })).month.ahorro[0].r, 0);
   assert.equal((await c.api('add', { id: 'v2', concepto: 'x', valor: 5, categoria: 'Casa', fecha: Y + '-05-10', ahorro: 7 })).ok, false);          // meta inexistente
-  assert.equal((await c.api('add', { id: 'v3', concepto: 'x', valor: 5, categoria: 'Casa', fecha: Y + '-05-10', tipo: 'Transferencia', cuenta: 'Banco', destino: 'Efectivo', ahorro: 0 })).ok, false);
+  // una transferencia sí puede sacar plata de una meta (v32): no es aporte, así que el ahorro del mes no cambia
+  const t3 = ok(await c.api('add', { id: 'v3', concepto: 'x', valor: 5, categoria: 'Casa', fecha: Y + '-05-10', tipo: 'Transferencia', cuenta: 'Banco', destino: 'Efectivo', ahorro: 0 }));
+  assert.equal(ok(await c.api('month', { mes: 'Mayo' })).month.ahorro[0].r, 500000);
+  ok(await c.api('delete', { mes: 'Mayo', row: t3.row }));
   // aporte que pasa a otra cuenta: queda como transferencia hacia esa cuenta
   ok(await c.api('addSaving', { mes: 'Mayo', row: 32, monto: 200000, cuenta: 'Efectivo', destino: 'Banco', id: 'ap1', fecha: Y + '-05-15' }));
   const cu = ok(await c.api('accounts')).cuentas;

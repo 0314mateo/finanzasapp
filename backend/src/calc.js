@@ -40,6 +40,21 @@ const delMes = (arr, k) => arr.filter(x => x.mes === k);
 const pagado = f => (f.estado === 'Pagado' ? (f.real === null || f.real === undefined ? f.p : f.real) : 0);
 const esTransf = m => m.tipo === 'Transferencia';
 
+// Transferencias marcadas con una meta (columna `ahorro`): sacan plata de ese ahorro (origen = una cuenta tuya, p. ej. prestar lo
+// ahorrado) o la devuelven (origen = préstamo, deuda o tarjeta, p. ej. cuando te pagan). No son gasto ni aporte: no tocan el
+// disponible ni los saldos; solo cambian lo ahorrado en la meta.
+export const esAjusteMeta = m => esTransf(m) && m.ahorro !== null && m.ahorro !== undefined;
+export function signoAjuste(D, m) { const o = D.cuentas.find(c => c.n && c.n === m.cuenta); return o && esEsp(o) ? 1 : -1; }
+export function ajusteMeta(D, pos, k) {
+  return D.movs.filter(m => m.mes === k && esAjusteMeta(m) && Number(m.ahorro) === pos).reduce((a, m) => a + signoAjuste(D, m) * m.valor, 0);
+}
+// lo ahorrado en una meta al cerrar el año (desde el mes de inicio, igual que el resumen anual): pasa al año siguiente
+export function ahorradoAlCierre(D, pos) {
+  let t = num(D.metas[pos].ini);
+  for (let k = D.st.inicio || 1; k <= 12; k++) { const p = D.metaPlan.get(k + ':' + pos); if (p) t += p.real; t += ajusteMeta(D, pos, k); }
+  return round2(t);
+}
+
 export function nombresCats(D) { return D.cats.filter(c => c.n).map(c => c.n); }
 export function nombresCuentas(D) { return D.cuentas.filter(c => c.n).map(c => c.n); }
 export function nombresMetas(D) { return D.metas.filter(c => c.n).map(c => c.n); }
@@ -297,7 +312,7 @@ export function leerAnio(D, ahora) {
     for (let k = 1; k <= 12; k++) {
       const pl = plan(D, 'metaPlan', k, pos) || { plan: 0, real: 0 };
       if (k >= inicioN) sumPlanDesdeInicio += pl.plan;
-      if (k >= inicioN && k <= corteN) acumReal += pl.real;
+      if (k >= inicioN && k <= corteN) acumReal += pl.real + ajusteMeta(D, pos, k);
       if (k > corteN) planFuturo += pl.plan;
     }
     const obj = m.obj === null || m.obj === undefined ? previo + sumPlanDesdeInicio : m.obj;

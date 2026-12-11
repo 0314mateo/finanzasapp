@@ -94,8 +94,6 @@ function sheetSettings() {
   const dentro = !!c.token;
   openSheet(`<h2>Ajustes</h2>
     ${dentro ? `<div class="item"><span class="muted">Cuenta</span><br><b>${esc(c.email)}</b></div>` : c.demo ? '<div class="item"><span class="muted">Estás viendo datos de ejemplo.</span></div>' : ''}
-    <label>Pantalla de inicio</label>
-    <select class="field" id="inicio-pg">${TABS.map(([k, l]) => `<option value="${k}" ${store.get('inicio', 'dashboard') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     <label>Apariencia</label>
     <select class="field" id="tema">${[['auto', 'Automática (según tu dispositivo)'], ['oscuro', 'Oscura'], ['claro', 'Clara']].map(([v, t]) => `<option value="${v}" ${(store.get('tema', 'auto')) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     ${dentro && S.config ? `<div style="height:10px"></div><button class="btn sec" data-a="periodoEditar">Mi mes empieza el día ${diaMes()}</button>${diaMes() > 1 ? `<div style="height:10px"></div><button class="btn sec" data-a="realinearVer">Acomodar mis datos a mi mes</button><div style="height:10px"></div><button class="btn sec" data-a="pagosVer">Acomodar pagos y ahorros</button>` : ''}

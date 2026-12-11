@@ -1,5 +1,5 @@
 // Acciones de la API. Mismo contrato que tenía Code.gs (Apps Script), pero sobre una base de datos real.
-import { MESES, MAXN, num, txt, hoy, periodo, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, leerCuadre, esEsp } from './calc.js';
+import { MESES, MAXN, num, txt, hoy, periodo, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, leerCuadre, esEsp, ahorradoAlCierre } from './calc.js';
 import { Fallo, fallo, cargarAjustes, cargarListas, cargarTodo, cargarPlanes } from './db.js';
 
 const MAX_FIJOS = 20, MAX_INGRESOS = 10, MAX_MOVS = 400;
@@ -37,6 +37,13 @@ function cuentaValida(D, c) {
   if (v === '') return '';
   if (nombresCuentas(D).indexOf(v) < 0) fallo('Cuenta no válida: ' + v);
   return v;
+}
+function slotMeta(D, v) {
+  if (v === undefined || v === null || v === '') return null;
+  const slot = Number(v);
+  if (!(slot >= 0 && slot < MAXN.metas) || slot !== Math.floor(slot)) fallo('Meta de ahorro no válida');
+  if (!D.metas[slot] || !D.metas[slot].n) fallo('Esa meta ya no existe');
+  return slot;
 }
 const slotDeId = id => { const m = /^ah([0-7])-/.exec(txt(id)); return m ? Number(m[1]) : null; };
 
@@ -86,7 +93,6 @@ async function agregarMovimiento(db, uid, req, D, opc) {
   if (req.ahorro !== undefined && req.ahorro !== null && req.ahorro !== '') {
     slot = Number(req.ahorro);
     if (!(slot >= 0 && slot < MAXN.metas) || slot !== Math.floor(slot)) fallo('Meta de ahorro no válida');
-    if (m.tipo !== 'Gasto') fallo('Solo un gasto se puede pagar con ahorro');
     if (!D.metas[slot] || !D.metas[slot].n) fallo('Esa meta ya no existe');
   }
   const dup = await db.prepare('SELECT id, mes FROM movs WHERE libro = ? AND cid = ?').bind(uid, id).first();
@@ -96,7 +102,7 @@ async function agregarMovimiento(db, uid, req, D, opc) {
   const stmts = [db.prepare(
     'INSERT INTO movs (libro, cid, mes, concepto, valor, cat, fecha, cuenta, tipo, destino, ahorro) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(uid, id, m.p.mes, m.concepto, m.valor, m.cat, m.p.iso, m.cuenta, m.tipo, m.destino, slot)];
-  if (slot !== null) stmts.push(sqlAporte(db, uid, m.p.mes, slot, -m.valor));
+  if (slot !== null && m.tipo === 'Gasto') stmts.push(sqlAporte(db, uid, m.p.mes, slot, -m.valor));   // en una transferencia la meta se ajusta sola (calc: ajusteMeta)
   const r = await db.batch(stmts);
   return { ok: true, mes: MESES[m.p.mes - 1], row: r[0].meta.last_row_id };
 }
@@ -115,11 +121,16 @@ async function filaMov(db, uid, req) {
 async function editarMovimiento(db, uid, req, D) {
   const ant = await filaMov(db, uid, req);
   const m = validarMovimiento(req, D, txt(req.fecha) === txt(ant.fecha) ? { mesFijo: ant.mes } : undefined);
-  const slot = ant.ahorro === null || ant.ahorro === undefined ? null : ant.ahorro;
+  const antTransf = ant.tipo === 'Transferencia';
+  const slot = antTransf || ant.ahorro === null || ant.ahorro === undefined ? null : ant.ahorro;        // gasto pagado con ahorro
   if (slot !== null && m.tipo !== 'Gasto') fallo('Un gasto pagado con ahorro sigue siendo un gasto');
+  // transferencia que saca o devuelve plata de una meta: se puede marcar o desmarcar al editar
+  let slotT = slot !== null ? slot : (antTransf ? (ant.ahorro === undefined ? null : ant.ahorro) : null);
+  if (m.tipo === 'Transferencia' && Object.prototype.hasOwnProperty.call(req, 'ahorro')) slotT = slotMeta(D, req.ahorro);
+  if (m.tipo !== 'Transferencia' && slot === null) slotT = null;
   const stmts = [db.prepare(
-    'UPDATE movs SET mes = ?, concepto = ?, valor = ?, cat = ?, fecha = ?, cuenta = ?, tipo = ?, destino = ? WHERE libro = ? AND id = ?')
-    .bind(m.p.mes, m.concepto, m.valor, m.cat, m.p.iso, m.cuenta, m.tipo, m.destino, uid, ant.id)];
+    'UPDATE movs SET mes = ?, concepto = ?, valor = ?, cat = ?, fecha = ?, cuenta = ?, tipo = ?, destino = ?, ahorro = ? WHERE libro = ? AND id = ?')
+    .bind(m.p.mes, m.concepto, m.valor, m.cat, m.p.iso, m.cuenta, m.tipo, m.destino, slotT, uid, ant.id)];
   if (slot !== null) {
     if (m.p.mes === ant.mes) { if (ant.valor !== m.valor) stmts.push(sqlAporte(db, uid, ant.mes, slot, ant.valor - m.valor)); }
     else { stmts.push(sqlAporte(db, uid, ant.mes, slot, ant.valor)); stmts.push(sqlAporte(db, uid, m.p.mes, slot, -m.valor)); }
@@ -131,7 +142,7 @@ async function editarMovimiento(db, uid, req, D) {
 async function borrarMovimiento(db, uid, req) {
   const ant = await filaMov(db, uid, req);
   const stmts = [db.prepare('DELETE FROM movs WHERE libro = ? AND id = ?').bind(uid, ant.id)];
-  if (ant.ahorro !== null && ant.ahorro !== undefined) stmts.push(sqlAporte(db, uid, ant.mes, ant.ahorro, ant.valor));
+  if (ant.ahorro !== null && ant.ahorro !== undefined && ant.tipo !== 'Transferencia') stmts.push(sqlAporte(db, uid, ant.mes, ant.ahorro, ant.valor));
   await db.batch(stmts);
   return { ok: true };
 }
@@ -551,14 +562,14 @@ async function realinear(db, uid, req, D) {
   if (dia <= 1) fallo('Primero elige el día en que empieza tu mes');
   const aplicar = req.aplicar === true;
   const stmts = [], res = { movs: 0, otroAnio: 0, ingresos: [], conflictos: [], ingresosYaHechos: (D.st.alineado || 1) > 1 };
-  const movs = (await db.prepare('SELECT id, mes, fecha, valor, ahorro FROM movs WHERE libro = ?').bind(uid).all()).results;
+  const movs = (await db.prepare('SELECT id, mes, fecha, valor, ahorro, tipo FROM movs WHERE libro = ?').bind(uid).all()).results;
   movs.forEach(m => {
     const per = periodo(fechaPartes(m.fecha), dia);
     if (per.y !== D.st.year) { res.otroAnio++; return; }                       // 25–31 de diciembre: pertenece al enero del año siguiente
     if (per.m === m.mes) return;
     res.movs++;
     stmts.push(db.prepare('UPDATE movs SET mes = ? WHERE libro = ? AND id = ?').bind(per.m, uid, m.id));
-    if (m.ahorro !== null && m.ahorro !== undefined) { stmts.push(sqlAporte(db, uid, m.mes, m.ahorro, m.valor)); stmts.push(sqlAporte(db, uid, per.m, m.ahorro, -m.valor)); }
+    if (m.ahorro !== null && m.ahorro !== undefined && m.tipo !== 'Transferencia') { stmts.push(sqlAporte(db, uid, m.mes, m.ahorro, m.valor)); stmts.push(sqlAporte(db, uid, per.m, m.ahorro, -m.valor)); }
   });
   if (!res.ingresosYaHechos) {
     const filas = (await cargarTodo(db, uid)).ingresos.map(x => ({ ...x }));                              // copia: se va simulando para no chocar entre meses
@@ -693,7 +704,7 @@ async function crearAnio(db, persona, req, ahora) {
   const Ds = await cargarTodo(db, O);
   const saldos = new Map(leerCuentas(Ds).lista.map(c => [c.n, c.saldo]));
   // lo ahorrado cuenta desde el mes de inicio, igual que el resumen anual
-  const ahorrado = pos => { let t = num(Ds.metas[pos].ini); for (let k = Ds.st.inicio || 1; k <= 12; k++) { const p = Ds.metaPlan.get(k + ':' + pos); if (p) t += p.real; } return t; };
+  const ahorrado = pos => ahorradoAlCierre(Ds, pos);
   const r2 = x => Math.round((x + Number.EPSILON) * 100) / 100;
   const N = await libroDeAnio(db, persona, year, true);
   await db.prepare('UPDATE libros SET inicio = 1, asistente = ? WHERE id = ?').bind('hecho', N).run();
@@ -718,6 +729,64 @@ async function crearAnio(db, persona, req, ahora) {
     throw e;
   }
   return { ok: true, year, desde: desdeFila.year, anios: (await listarAnios(db, persona)).map(l => l.year) };
+}
+
+// ------------------------------------------------------------------ los años siguientes arrancan donde termina este
+// Después de cada cambio en un año, el año siguiente (y los que siguen, en cadena) toma de nuevo los saldos con que cerró:
+//  · cuentas y tarjetas: saldo inicial = saldo final del año anterior (las que no existan se crean);
+//  · deudas y préstamos pendientes: saldo inicial = lo que falta; si quedaron en 0 y no tienen movimientos en el año siguiente, se quitan;
+//  · metas: lo ahorrado al empezar = lo ahorrado al cierre.
+// No toca movimientos, fijos, ingresos ni presupuestos, ni lo que se creó directamente en el año siguiente.
+const r2s = x => Math.round((x + Number.EPSILON) * 100) / 100;
+async function pasarAlSiguiente(db, O, N) {
+  const Ds = await cargarTodo(db, O), Dn = await cargarListas(db, N);
+  const saldos = new Map(leerCuentas(Ds).lista.map(c => [c.n, r2s(c.saldo)]));
+  const stmts = [];
+  const libre = (desde, hasta, pref) => {
+    if (pref >= desde && pref < hasta && !(Dn.cuentas[pref] && Dn.cuentas[pref].n)) return pref;
+    for (let i = desde; i < hasta; i++) if (!(Dn.cuentas[i] && Dn.cuentas[i].n)) return i;
+    return -1;
+  };
+  for (let pos = 0; pos < Ds.cuentas.length; pos++) {
+    const c = Ds.cuentas[pos];
+    if (!c || !c.n) continue;
+    const tipo = c.tipo || 'cuenta', s = num(saldos.get(c.n));
+    const iN = Dn.cuentas.findIndex(x => x && x.n === c.n);
+    const vive = tipo === 'cuenta' || tipo === 'tarjeta' || Math.abs(s) >= 0.5;
+    if (iN >= 0) {
+      const x = Dn.cuentas[iN];
+      if (!vive && esEsp(x) && !(await cuentaEnUso(db, N, x.n))) { stmts.push(db.prepare('DELETE FROM cuentas WHERE libro = ? AND pos = ?').bind(N, iN)); Dn.cuentas[iN] = { n: '', ini: 0 }; }
+      else if (Math.abs(num(x.ini) - s) >= 0.005) stmts.push(db.prepare('UPDATE cuentas SET ini = ? WHERE libro = ? AND pos = ?').bind(s, N, iN));
+      continue;
+    }
+    if (!vive) continue;
+    const esp = tipo !== 'cuenta';
+    const p = esp ? libre(MAXN.cuentas, MAXN.cuentas + MAXN.especiales, pos) : libre(0, MAXN.cuentas, pos);
+    if (p < 0) continue;                                                            // sin espacio: se deja como está
+    Dn.cuentas[p] = { n: c.n, ini: s, tipo };
+    stmts.push(db.prepare('INSERT INTO cuentas (libro, pos, name, ini, tipo, cupo, corte, pago, cuota, limite, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(N, p, c.n, s, tipo, c.cupo ?? null, c.corte ?? null, c.pago ?? null, c.cuota ?? null, c.limite ?? null, c.nota ?? null));
+  }
+  for (let pos = 0; pos < Ds.metas.length; pos++) {
+    const m = Ds.metas[pos];
+    if (!m || !m.n) continue;
+    const a = ahorradoAlCierre(Ds, pos);
+    const iN = Dn.metas.findIndex(x => x && x.n === m.n);
+    if (iN >= 0) { if (Math.abs(num(Dn.metas[iN].ini) - a) >= 0.005) stmts.push(db.prepare('UPDATE metas SET ini = ? WHERE libro = ? AND pos = ?').bind(a, N, iN)); continue; }
+    let p = !(Dn.metas[pos] && Dn.metas[pos].n) ? pos : Dn.metas.findIndex(x => !x || !x.n);
+    if (p < 0 || p >= MAXN.metas) continue;
+    Dn.metas[p] = { n: m.n, ini: a };
+    stmts.push(db.prepare('INSERT INTO metas (libro, pos, name, obj, ini) VALUES (?, ?, ?, NULL, ?)').bind(N, p, m.n, a));
+  }
+  if (stmts.length) await db.batch(stmts);
+}
+// desde el año `year` hacia adelante, en cadena
+export async function sincronizarDesde(db, persona, year) {
+  const libros = (await listarAnios(db, persona)).sort((a, b) => a.year - b.year);
+  for (let i = 0; i < libros.length - 1; i++) {
+    if (libros[i].year < year) continue;
+    await pasarAlSiguiente(db, libros[i].id, libros[i + 1].id);
+  }
 }
 
 async function borrarAnio(db, persona, req) {
@@ -786,7 +855,7 @@ export async function importar(db, persona, data) {
       let cid = limpiarTexto(String(x.id || ''), 40).replace(/^ah[0-7]-/, '');
       if (!cid || vistos.has(cid)) cid = ('imp-' + k + '-' + i + '-' + Math.random().toString(36).slice(2, 8));
       vistos.add(cid);
-      let ah = x.ahorro === null || x.ahorro === undefined || x.ahorro === '' ? slotDeId(x.id) : Number(x.ahorro);
+      let ah = x.ahorro === null || x.ahorro === undefined || x.ahorro === '' ? (x.tipo === 'Transferencia' ? null : slotDeId(x.id)) : Number(x.ahorro);
       if (ah !== null && !(ah >= 0 && ah < MAXN.metas)) ah = null;
       const f = txt(x.f);
       movs.push({ cid, mes: k, c: limpiarTexto(x.c, 80) || txt(x.cat), v: num(Number(x.v)), cat: txt(x.cat), f, cuenta: txt(x.cuenta), tipo: x.tipo === 'Transferencia' ? 'Transferencia' : 'Gasto', destino: txt(x.destino), ahorro: ah });
@@ -1004,7 +1073,24 @@ async function borrarPlanCuotas(db, persona, req) {
 const ESCRIBEN_CON_LISTAS = new Set(['add', 'update', 'setFixed', 'setIncome', 'addIncome', 'addSaving', 'setOpening', 'addFixed', 'editFixed',
   'addIncomePlan', 'editIncome', 'addGoal', 'editGoal', 'delGoal', 'fixSaving', 'setPlan', 'setLists', 'saveCard', 'saveDebt', 'delCredit', 'addInstallment', 'realign', 'realignPays']);
 
+const SOLO_LEEN = new Set(['ping', 'years', 'bootstrap', 'month', 'year', 'reconcile', 'accounts', 'credit', 'export', 'backupStatus', 'backupNow', 'backupOn', 'backupOff']);
+
 export async function despachar(env, persona, req, ahora) {
+  const r = await despacharUno(env, persona, req, ahora);
+  const a = req.action;
+  if (r && r.ok && !SOLO_LEEN.has(a) && a !== 'delYear') {
+    // el año siguiente arranca donde termina este: se recalcula después de cada cambio
+    let year;
+    if (a === 'import') year = Number(req.data && req.data.year) - 1;                      // el año importado también toma los saldos del anterior
+    else if (a === 'newYear') year = Infinity;                                              // el año nuevo ya se creó con los saldos al día
+    else if (a === 'delInstallment') year = -Infinity;
+    else year = req.year === undefined || req.year === null || req.year === '' ? -Infinity : Number(req.year);   // sin año: se revisan todos
+    if (year !== Infinity) await sincronizarDesde(env.DB, persona, year);
+  }
+  return r;
+}
+
+async function despacharUno(env, persona, req, ahora) {
   const db = env.DB;
   const a = req.action;
   // acciones de la persona (no de un año concreto)

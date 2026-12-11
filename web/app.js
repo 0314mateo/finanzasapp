@@ -71,7 +71,6 @@ const store = {
   del(k) { try { localStorage.removeItem('fin.' + k); } catch { /* nada */ } },
 };
 
-const _inicio = store.get('inicio', 'dashboard');
 const S = {
   navMini: store.get('navmini', false),
   anio: store.get('anio', null),           // año que se está viendo (cada año es un libro aparte)
@@ -83,7 +82,7 @@ const S = {
   cuentas: null,                          // saldos por cuenta
   credito: null,                          // tarjetas, deudas y lo que me deben
   dash: null,                             // datos del dashboard (año + cuentas + crédito + mes actual)
-  view: ['dashboard', 'registrar', 'resumen', 'fijos', 'cuentas', 'credito', 'anio', 'historial'].includes(_inicio) ? _inicio : 'dashboard',   // pantalla de inicio (se cambia en Ajustes)
+  view: 'dashboard',                       // la app siempre abre en el Dashboard
   mes: null,                              // mes que se está viendo
   queue: store.get('queue', []),
   loading: false, offline: false, stamp: null, flushing: false,
@@ -329,7 +328,7 @@ const vacio = (txt, btn) => `<div class="empty">${txt}${btn ? `<br><button class
 function filaMov(x) {
   const tr = x.tipo === 'Transferencia';
   return `<button class="mv" data-a="editar" data-row="${x.row}"><span class="ic" style="${tr ? 'color:var(--aho)' : ''}">${tr ? ICONS.swap.replace('<svg', '<svg width="18" height="18"') : `<i class="dot" style="background:${catColor(x.cat)};width:11px;height:11px"></i>`}</span>
-      <div class="grow"><div class="t ell">${esc(x.c)}</div><div class="small muted ell">${tr && S.config.cuentasListas ? `${esc(x.cuenta || 'Ahorro')} → ${esc(x.destino || '¿?')}` : esc(x.cat) + (x.cuenta ? ' · ' + esc(x.cuenta) : '') + (x.ahorro != null ? ' · de ahorro: ' + esc(S.config.listas?.metas?.[x.ahorro]?.n || 'meta') : '')}${x.control && x.control !== 'OK' ? ` · <span class="neg">${esc(x.control)}</span>` : ''}</div></div>
+      <div class="grow"><div class="t ell">${esc(x.c)}</div><div class="small muted ell">${tr && S.config.cuentasListas ? `${esc(x.cuenta || 'Ahorro')} → ${esc(x.destino || '¿?')}${x.ahorro != null ? (devuelveAhorro(x.cuenta) ? ' · vuelve a ' : ' · sale de ') + esc(S.config.listas?.metas?.[x.ahorro]?.n || 'meta') : ''}` : esc(x.cat) + (x.cuenta ? ' · ' + esc(x.cuenta) : '') + (x.ahorro != null ? ' · de ahorro: ' + esc(S.config.listas?.metas?.[x.ahorro]?.n || 'meta') : '')}${x.control && x.control !== 'OK' ? ` · <span class="neg">${esc(x.control)}</span>` : ''}</div></div>
       <div class="a num" style="${tr ? 'color:var(--aho)' : ''}">${money(x.v)}</div></button>`;
 }
 function recientesHtml(m, n, titulo) {
@@ -364,6 +363,7 @@ function vRegistrar(m) {
     ${metasLista().length ? `<label class="sel" style="grid-column:1/-1"><small>Pagar con</small><b>${e.ahorro !== '' && e.ahorro !== undefined && metasLista().find(z => z.i === Number(e.ahorro)) ? 'Ahorro: ' + esc(metasLista().find(z => z.i === Number(e.ahorro)).n) : 'Mi ingreso del mes'}</b><select data-a="ahorro"><option value="">Mi ingreso del mes</option>${metasLista().map(z => `<option value="${z.i}" ${String(z.i) === String(e.ahorro) ? 'selected' : ''}>Ahorro: ${esc(z.n)}</option>`).join('')}</select></label>` : ''}`}
   </div>
   ${ayuda ? `<div class="small muted" style="margin:-4px 2px 8px">${ayuda}</div>` : ''}
+  ${transf && cu && e.cuenta && e.destino && e.cuenta !== e.destino && metasLista().length ? selMetaTransf(e.cuenta, e.ahorro) : ''}
   ${!transf && e.ahorro !== '' && e.ahorro !== undefined ? `<div class="small muted" style="margin:-4px 2px 8px">Cuenta como gasto del mes y se descuenta de la meta. No baja tu «Disponible ahora», porque no sale de lo que ingresó este mes.${cu ? ' Elige la cuenta donde está ese dinero; si el ahorro está fuera de tus cuentas, déjala en «Sin cuenta».' : ''}</div>` : ''}
   <input class="field" data-a="concepto" placeholder="${transf ? 'Concepto (opcional)' : 'Concepto (opcional)'}" maxlength="80" value="${esc(e.concepto)}" autocomplete="off">
   <button class="btn" style="margin-top:14px" data-a="guardar" ${puedeGuardar() ? '' : 'disabled'}>${transf ? 'Registrar transferencia' : 'Guardar gasto'}</button>
@@ -387,6 +387,14 @@ function optsAgrupadas(lista, sel) {
   const grupos = GRUPOS_CTA.filter(([k]) => por[k]?.length);
   if (grupos.length <= 1) return lista.map(opt).join('');
   return grupos.map(([k, l]) => `<optgroup label="${l}">${por[k].map(opt).join('')}</optgroup>`).join('');
+}
+// transferencia que saca plata de una meta (sale de una cuenta tuya) o la devuelve (sale de un préstamo, deuda o tarjeta)
+const devuelveAhorro = de => tipoCuenta(de) !== 'cuenta';
+function selMetaTransf(de, sel) {
+  const dev = devuelveAhorro(de), m = metasLista().find(z => String(z.i) === String(sel));
+  return `<label class="sel" style="margin:0 0 8px"><small>${dev ? '¿Vuelve a un ahorro?' : '¿Sale de un ahorro?'}</small><b>${m ? (dev ? 'Vuelve al ahorro: ' : 'Sale del ahorro: ') + esc(m.n) : 'No'}</b>
+    <select data-a="ahorro"><option value="">No</option>${metasLista().map(z => `<option value="${z.i}" ${String(z.i) === String(sel) ? 'selected' : ''}>${dev ? 'Vuelve al ahorro' : 'Sale del ahorro'}: ${esc(z.n)}</option>`).join('')}</select></label>
+    ${m ? `<div class="small muted" style="margin:-4px 2px 8px">${dev ? 'Lo ahorrado en' : 'Baja lo ahorrado en'} «${esc(m.n)}»${dev ? ' sube otra vez' : ''}. No cuenta como gasto ni cambia tu disponible.</div>` : ''}`;
 }
 function ayudaTransf(de, a) {
   if (!de || !a || de === a) return '';
@@ -419,7 +427,7 @@ function guardarMovimiento() {
   if (transf) cat = (S.config.categorias.find(c => c.n === 'Otros') || S.config.categorias[S.config.categorias.length - 1]).n;
   if (!cat) return;
   if (transf && hayCuentas() && (!e.cuenta || !e.destino || e.cuenta === e.destino)) return toast('Elige la cuenta de origen y la de destino (distintas)', true);
-  const op = { id: uid(), t: Date.now(), data: { year: periodoDe(e.fecha).y, id: null, concepto: (e.concepto || '').trim() || (transf ? (e.cuenta && e.destino ? `${e.cuenta} → ${e.destino}` : 'Transferencia') : cat), valor: v, categoria: cat, fecha: e.fecha, cuenta: e.cuenta || '', destino: transf ? (e.destino || '') : '', tipo: e.tipo, ahorro: (!transf && e.ahorro !== '' && e.ahorro !== undefined) ? Number(e.ahorro) : undefined } };
+  const op = { id: uid(), t: Date.now(), data: { year: periodoDe(e.fecha).y, id: null, concepto: (e.concepto || '').trim() || (transf ? (e.cuenta && e.destino ? `${e.cuenta} → ${e.destino}` : 'Transferencia') : cat), valor: v, categoria: cat, fecha: e.fecha, cuenta: e.cuenta || '', destino: transf ? (e.destino || '') : '', tipo: e.tipo, ahorro: (e.ahorro !== '' && e.ahorro !== undefined && (!transf || hayCuentas())) ? Number(e.ahorro) : undefined } };
   op.data.id = op.id;
   S.queue.push(op); persist(); buzz();
   const mesIdx = periodoDe(e.fecha).i;
@@ -851,14 +859,16 @@ function sheetEditar(row) {
   const m = S.months[S.mes]; const x = m.movs.find(z => z.row === Number(row)); if (!x) return;
   const cfg = S.config;
   openSheet(`<h2>Editar movimiento</h2>
-    ${x.ahorro != null ? `<div class="card small muted" style="padding:10px 14px">Pagado con el ahorro «${esc(cfg.listas?.metas?.[x.ahorro]?.n || 'meta')}». Si cambias el valor o lo eliminas, la meta se ajusta sola.</div>` : ''}
+    ${x.ahorro != null && x.tipo !== 'Transferencia' ? `<div class="card small muted" style="padding:10px 14px">Pagado con el ahorro «${esc(cfg.listas?.metas?.[x.ahorro]?.n || 'meta')}». Si cambias el valor o lo eliminas, la meta se ajusta sola.</div>` : ''}
     <label>Concepto</label><input class="field" id="e-c" value="${esc(x.c)}" maxlength="80">
     <label>Valor</label><input class="field num" id="e-v" type="number" inputmode="numeric" value="${x.v}">
     <div class="grid2"><div><label>Categoría</label><select class="field" id="e-cat">${cfg.categorias.map(c => `<option ${c.n === x.cat ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select></div>
     <div><label>Fecha</label><input class="field" id="e-f" type="date" value="${x.f}"></div>
     <div><label>Cuenta${cfg.cuentasListas ? ' / origen' : ''}</label><select class="field" id="e-cu"><option value="">Sin cuenta</option>${optsAgrupadas(ctasTodas(), x.cuenta)}</select></div>
     <div><label>Tipo</label><select class="field" id="e-t">${cfg.tipos.map(c => `<option ${c === x.tipo ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div></div>
-    ${cfg.cuentasListas ? `<div id="e-dw" style="${x.tipo === 'Transferencia' ? '' : 'display:none'}"><label>Cuenta destino (la que recibe)</label><select class="field" id="e-d"><option value="">Elegir…</option>${optsAgrupadas(ctasTodas(), x.destino)}</select></div>` : ''}
+    ${cfg.cuentasListas ? `<div id="e-dw" style="${x.tipo === 'Transferencia' ? '' : 'display:none'}"><label>Cuenta destino (la que recibe)</label><select class="field" id="e-d"><option value="">Elegir…</option>${optsAgrupadas(ctasTodas(), x.destino)}</select>
+      ${metasLista().length ? `<label>${devuelveAhorro(x.cuenta) ? '¿Vuelve a un ahorro?' : '¿Sale de un ahorro?'}</label><select class="field" id="e-ah"><option value="">No</option>${metasLista().map(z => `<option value="${z.i}" ${String(z.i) === String(x.ahorro) ? 'selected' : ''}>${esc(z.n)}</option>`).join('')}</select>
+      <div class="small dim" style="margin-top:6px">Si sacaste plata de un ahorro (por ejemplo, para prestarla), lo ahorrado en esa meta baja. Cuando te la devuelvan, marca «vuelve» en esa transferencia.</div>` : ''}</div>` : ''}
     <div style="height:18px"></div><button class="btn" data-a="editSave" data-row="${x.row}">Guardar cambios</button>
     <div style="height:10px"></div><button class="btn danger" data-a="editDel" data-row="${x.row}">Eliminar movimiento</button>`);
 }
@@ -891,7 +901,7 @@ document.addEventListener('click', async ev => {
     case 'settings': sheetSettings(); break;
     case 'closeSheet': closeSheet(); break;
     case 'goQueue': S.view = 'historial'; render(); break;
-    case 'tipo': S.entry.tipo = k; render(); break;
+    case 'tipo': if (S.entry.tipo !== k) S.entry.ahorro = ''; S.entry.tipo = k; render(); break;
     case 'cat': S.entry.cat = k; render(); buzz(); break;
     case 'key': {
       let d = S.entry.digits;
@@ -934,7 +944,7 @@ document.addEventListener('click', async ev => {
     case 'editar': sheetEditar(row); break;
     case 'editSave': {
       const x = m.movs.find(z => z.row === Number(row));
-      try { await api('update', { mes: S.mes, row: Number(row), esperado: { c: x.c, v: x.v }, concepto: $('#e-c').value, valor: Number($('#e-v').value), categoria: $('#e-cat').value, fecha: $('#e-f').value, cuenta: $('#e-cu').value, destino: $('#e-d') ? $('#e-d').value : '', tipo: $('#e-t').value }); closeSheet(); toast('Cambios guardados ✓'); await loadMonth(S.mes); }
+      try { await api('update', { mes: S.mes, row: Number(row), esperado: { c: x.c, v: x.v }, concepto: $('#e-c').value, valor: Number($('#e-v').value), categoria: $('#e-cat').value, fecha: $('#e-f').value, cuenta: $('#e-cu').value, destino: $('#e-d') ? $('#e-d').value : '', tipo: $('#e-t').value, ...($('#e-ah') && $('#e-t').value === 'Transferencia' && x.tipo === 'Transferencia' ? { ahorro: $('#e-ah').value } : {}) }); closeSheet(); toast('Cambios guardados ✓'); await loadMonth(S.mes); }
       catch (e) { toast(e.message, true); } break;
     }
     case 'editDel': {
@@ -1069,7 +1079,6 @@ document.addEventListener('change', ev => {
   if (el.dataset?.a === 'destino') { S.entry.destino = el.value; render(); }
   if (el.dataset?.a === 'ahorro') { S.entry.ahorro = el.value; render(); }
   if (el.dataset?.a === 'hcat') { S.hist.cat = el.value; refrescarTabla(); }
-  if (el.id === 'inicio-pg') { store.set('inicio', el.value); toast('Se abrirá en esa pantalla ✓'); }
   if (el.id === 'tema') { store.set('tema', el.value); aplicarTema(); }
   if (el.id === 'm-modo') aporteModo();
   if (el.id === 'o-modo') $('#o-mw').style.display = el.value === 'monto' ? '' : 'none';
