@@ -1,5 +1,5 @@
 // Acciones de la API. Mismo contrato que tenía Code.gs (Apps Script), pero sobre una base de datos real.
-import { MESES, MAXN, num, txt, hoy, periodo, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, leerCuadre, esEsp, ahorradoAlCierre } from './calc.js';
+import { MESES, MAXN, num, txt, hoy, periodo, leerMes, leerAnio, leerConfig, leerCuentas, leerCredito, leerCuadre, esEsp, ahorradoAlCierre, disponibleCierre } from './calc.js';
 import { Fallo, fallo, cargarAjustes, cargarListas, cargarTodo, cargarPlanes } from './db.js';
 
 const MAX_FIJOS = 20, MAX_INGRESOS = 10, MAX_MOVS = 400;
@@ -778,11 +778,17 @@ async function pasarAlSiguiente(db, O, N) {
     Dn.metas[p] = { n: m.n, ini: a };
     stmts.push(db.prepare('INSERT INTO metas (libro, pos, name, obj, ini) VALUES (?, ?, ?, NULL, ?)').bind(N, p, m.n, a));
   }
+  // el disponible del 1 de enero = el «disponible ahora» del 31 de diciembre (el ahorro guardado en tus cuentas no es disponible)
+  const cierre = r2s(disponibleCierre(Ds));
+  if (Dn.st.traeIni === null || Dn.st.traeIni === undefined || Math.abs(num(Dn.st.traeIni) - cierre) >= 0.005)
+    stmts.push(db.prepare('UPDATE libros SET trae_ini = ? WHERE id = ?').bind(cierre, N));
   if (stmts.length) await db.batch(stmts);
 }
 // desde el año `year` hacia adelante, en cadena
 export async function sincronizarDesde(db, persona, year) {
   const libros = (await listarAnios(db, persona)).sort((a, b) => a.year - b.year);
+  // el primer año no tiene de dónde traer: arranca con sus saldos iniciales
+  if (libros.length && year <= libros[0].year) await db.prepare('UPDATE libros SET trae_ini = NULL WHERE id = ? AND trae_ini IS NOT NULL').bind(libros[0].id).run();
   for (let i = 0; i < libros.length - 1; i++) {
     if (libros[i].year < year) continue;
     await pasarAlSiguiente(db, libros[i].id, libros[i + 1].id);
@@ -1078,12 +1084,12 @@ const SOLO_LEEN = new Set(['ping', 'years', 'bootstrap', 'month', 'year', 'recon
 export async function despachar(env, persona, req, ahora) {
   const r = await despacharUno(env, persona, req, ahora);
   const a = req.action;
-  if (r && r.ok && !SOLO_LEEN.has(a) && a !== 'delYear') {
+  if (r && r.ok && !SOLO_LEEN.has(a)) {
     // el año siguiente arranca donde termina este: se recalcula después de cada cambio
     let year;
     if (a === 'import') year = Number(req.data && req.data.year) - 1;                      // el año importado también toma los saldos del anterior
-    else if (a === 'newYear') year = Infinity;                                              // el año nuevo ya se creó con los saldos al día
-    else if (a === 'delInstallment') year = -Infinity;
+    else if (a === 'newYear') year = Number(req.year) - 1;                                  // el año nuevo toma también el disponible con que cierra el anterior
+    else if (a === 'delInstallment' || a === 'delYear') year = -Infinity;
     else year = req.year === undefined || req.year === null || req.year === '' ? -Infinity : Number(req.year);   // sin año: se revisan todos
     if (year !== Infinity) await sincronizarDesde(env.DB, persona, year);
   }

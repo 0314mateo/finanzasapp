@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '33';
+const APP_VERSION = '34';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -568,7 +568,7 @@ function vAnio() {
   return `
   <div class="small muted" style="margin:0 2px 8px">Contando desde <b style="color:var(--tx)">${esc(ini)}</b> hasta ${esc(y.corte)} · <a href="#" data-a="inicioEditar" style="color:var(--acc)">Cambiar</a></div>
   <div class="card hero"><div class="lbl">Disponible acumulado a ${esc(y.corte)}</div><div class="big num ${k.disponible < 0 ? 'neg' : ''}">${money(k.disponible)}</div>
-    <div class="sub">${k.saldoIni ? `<span>Saldos iniciales <b class="num">${short(k.saldoIni)}</b></span>` : ''}<span>Tasa de ahorro <b>${pct(k.tasaAhorro, 1)}</b></span><span>Ejecución <b>${pct(k.ejec)}</b></span></div></div>
+    <div class="sub">${k.saldoIni ? `<span>${k.deAnterior ? 'Viene del año anterior' : 'Saldos iniciales'} <b class="num">${short(k.saldoIni)}</b></span>` : ''}<span>Tasa de ahorro <b>${pct(k.tasaAhorro, 1)}</b></span><span>Ejecución <b>${pct(k.ejec)}</b></span></div></div>
   <div class="grid2 stats4" style="margin-bottom:12px">
     <div class="stat"><div class="k">Ingresos reales</div><div class="v num">${short(k.ingReal)}</div><div class="s">de ${short(k.ingPres)} presup.</div></div>
     <div class="stat"><div class="k">Gastos reales</div><div class="v num">${short(k.gastReal)}</div><div class="s">de ${short(k.gastPres)} presup.</div></div>
@@ -805,7 +805,7 @@ async function sheetCuadre() {
   let q; try { q = (await api('reconcile', { mes: S.mes })).cuadre; } catch (e) { closeSheet(); return toast(e.message, true); }
   const fila = (t, v, nota) => `<div class="item"><div class="row between"><span>${t}</span><b class="num ${v < 0 ? 'neg' : ''}">${v < 0 ? '−' : ''}${money(Math.abs(v))}</b></div>${nota ? `<div class="small muted" style="margin-top:2px">${nota}</div>` : ''}</div>`;
   const sig = v => Math.abs(v) >= 0.5;
-  const hay = sig(q.previo) || sig(q.transfSinCuenta) || sig(q.despues) || sig(q.tarjetas) || sig(q.credito) || sig(q.ahorroSinCuenta) || sig(q.otros);
+  const hay = sig(q.previo) || sig(q.transfSinCuenta) || sig(q.despues) || sig(q.tarjetas) || sig(q.credito) || sig(q.ahorroSinCuenta) || sig(q.ahorroEnCuentas || 0) || sig(q.anterior || 0) || sig(q.otros);
   openSheet(`<h2>¿Por qué no coincide con Cuentas?</h2>
     <p class="muted small">«Disponible ahora» es lo que traes de meses anteriores más lo de ${esc(q.mes)}. Tus cuentas suman además estas piezas:</p>
     ${fila('Disponible ahora', q.disponible, 'Lo que ves en el Resumen del mes.')}
@@ -813,6 +813,8 @@ async function sheetCuadre() {
     ${sig(q.despues) ? fila('Meses que vienen', q.despues, 'Movimientos ya registrados en meses posteriores.') : ''}
     ${sig(q.tarjetas) ? fila('Tarjetas', q.tarjetas, 'Compras con tarjeta: cuentan como gasto, pero la plata sigue en tus cuentas hasta que pagues la tarjeta.') : ''}
     ${sig(q.credito) ? fila('Pagos a tarjetas y deudas, y préstamos', q.credito, 'Pagar una tarjeta o una deuda baja tus cuentas pero no es un gasto; un préstamo recibido las sube.') : ''}
+    ${sig(q.anterior || 0) ? fila('Ahorros y préstamos que vienen del año anterior', q.anterior, 'Plata que ya estaba en tus cuentas el 1 de enero pero no era disponible: lo ahorrado en metas que guardas en tus cuentas y lo que se movió con préstamos y deudas.') : ''}
+    ${sig(q.ahorroEnCuentas || 0) ? fila('Ahorro guardado en otra cuenta tuya', q.ahorroEnCuentas, 'Aportes a metas que pasaron a otra cuenta tuya (por ejemplo, un bolsillo): siguen en tus cuentas, pero ya no son disponible. Está bien así; no hay que corregir nada.') : ''}
     ${sig(q.transfSinCuenta) ? fila('Transferencias sin cuenta de origen o destino', q.transfSinCuenta, 'Una transferencia sin cuenta de origen hace aparecer plata en tu saldo sin descontarla de ningún lado. Ábrela en el Historial y elige la cuenta.') : ''}
     ${sig(q.ahorroSinCuenta) ? fila('Ahorros sin cuenta de origen', q.ahorroSinCuenta, 'Aportes a metas que no dices de qué cuenta salieron: restan del disponible, pero ninguna cuenta baja. Asígnales cuenta en la meta para que cuadre.') : ''}
     ${sig(q.otros) ? fila('Otros ajustes', q.otros, 'Diferencias que no vienen de lo anterior. Si es grande, revisa transferencias o movimientos sin cuenta en el Historial.') : ''}

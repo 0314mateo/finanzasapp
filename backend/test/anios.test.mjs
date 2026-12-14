@@ -135,6 +135,7 @@ test('migración 0002: los datos de una cuenta existente pasan al libro de su a�
   DB.exec(readFileSync(new URL(arch[3], dir), 'utf8'));                       // y la 0004 (día en que empieza el mes)
   DB.exec(readFileSync(new URL(arch[4], dir), 'utf8'));                       // y la 0005 (acomodo de ingresos)
   DB.exec(readFileSync(new URL(arch[5], dir), 'utf8'));                       // y la 0006 (acomodo de pagos)
+  DB.exec(readFileSync(new URL(arch[6], dir), 'utf8'));                       // y la 0007 (disponible con que arranca el año)
   assert.deepEqual(DB.raw.prepare('PRAGMA foreign_key_check').all(), []);
   const env = { DB, PEPPER: 'x'.repeat(40), ASSETS: {} };
   const b = ok(await despachar(env, 7, { action: 'bootstrap', mes: 'Octubre' }, new Date('2026-10-20T12:00:00Z')));

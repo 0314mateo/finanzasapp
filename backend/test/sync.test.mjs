@@ -82,3 +82,24 @@ test('el número de versión que ve la persona coincide con el del caché y el d
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version.split('.')[0];
   assert.equal(app, sw); assert.equal(app, pkg);
 });
+
+test('enero arranca con el disponible con que cerró diciembre, aunque haya ahorro guardado en otra cuenta', async () => {
+  const c = await dosAnios();
+  // aporte a una meta que pasa de Banco a Efectivo (otra cuenta propia)
+  ok(await c.api('addSaving', { year: 2026, mes: 'Diciembre', row: 31 + 1, monto: 70000, cuenta: 'Banco', destino: 'Efectivo', fecha: '2026-12-09', id: 'a1' }));
+  const dic = ok(await c.api('month', { year: 2026, mes: 'Diciembre' })).month.kpi;
+  const ene = ok(await c.api('month', { year: 2027, mes: 'Enero' })).month.kpi;
+  assert.equal(num(ene.trae), num(dic.saldoAhora));
+  // el cuadre de diciembre lo muestra como ahorro guardado en tus cuentas, no como una transferencia sin origen
+  const qd = ok(await c.api('reconcile', { year: 2026, mes: 'Diciembre' })).cuadre;
+  assert.ok(qd.ahorroEnCuentas >= 70000); assert.equal(qd.otros, 0);
+  // y el de enero explica la diferencia con lo que viene del año anterior
+  const qe = ok(await c.api('reconcile', { year: 2027, mes: 'Enero' })).cuadre;
+  assert.equal(qe.otros, 0);
+  assert.equal(num(qe.saldo - qe.disponible), num(qe.anterior));
+  // si se borra el año anterior, el que queda vuelve a arrancar con sus saldos iniciales
+  ok(await c.api('delYear', { year: 2026 }));
+  const e2 = ok(await c.api('month', { year: 2027, mes: 'Enero' })).month.kpi;
+  const ini = Object.values(await ini27(c)).reduce((a, x) => a + x, 0);
+  assert.equal(num(e2.trae), num(ini));
+});

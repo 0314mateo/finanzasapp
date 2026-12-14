@@ -124,10 +124,18 @@ export function calcMes(D, k, memo) {
 
 // ------------------------------------------------------------------ lo que ve la app: un mes
 // lo que traes al empezar el mes k: saldos iniciales (cuentas y tarjetas) + lo que sobró o faltó en los meses anteriores
+// saldos iniciales de cuentas y tarjetas (lo que hay en tus cuentas el día 1)
+export const saldoIniCuentas = D => D.cuentas.reduce((a, c) => a + (c.n && esLiquida(c) ? num(c.ini) : 0), 0);
+// con qué disponible arranca el año: el disponible con que cerró el año anterior (sin el ahorro guardado en tus cuentas,
+// igual que en diciembre); si no hay año anterior, los saldos iniciales
+export const dispInicial = D => (D.st.traeIni === null || D.st.traeIni === undefined ? saldoIniCuentas(D) : num(D.st.traeIni));
+// disponible al cerrar el año (= «disponible ahora» de diciembre): pasa al año siguiente
+export const disponibleCierre = D => traeDeAntes(D, 13, {});
+
 export function traeDeAntes(D, k, memo) {
   const desde = D.st.inicio || 1;
   if (k < desde) return 0;
-  let t = D.cuentas.reduce((a, c) => a + (c.n && esLiquida(c) ? num(c.ini) : 0), 0);
+  let t = dispInicial(D);
   for (let j = desde; j < k; j++) t += calcMes(D, j, memo).disponible;
   return round2(t);
 }
@@ -231,6 +239,9 @@ export function leerCuentas(D) {
 // ------------------------------------------------------------------ cuadre: «disponible del mes» contra «saldo en cuentas»
 // El disponible es solo del mes (ingresos − gastos − ahorro). El saldo en cuentas suma todo el año: saldos iniciales, otros meses,
 // y lo que se mueve con tarjetas, deudas y préstamos. Esto los concilia pieza por pieza.
+// traspaso que crea un aporte a una meta cuando el ahorro pasa a otra cuenta tuya (actions.js: «Ahorro: meta (desde cuenta)», sin origen)
+const esAportePasa = m => !m.cuenta && m.destino && /^Ahorro: .* \(desde .+\)$/.test(m.c || '');
+
 export function leerCuadre(D, k) {
   const ac = leerCuentas(D);
   const normales = ac.lista.filter(f => !f.tipo || f.tipo === 'cuenta'), esp = ac.lista.filter(f => f.tipo && f.tipo !== 'cuenta');
@@ -244,12 +255,18 @@ export function leerCuadre(D, k) {
   let ahSin = 0; D.metaPlan.forEach(v => { if (!v.cuenta) ahSin += v.real; });      // aportes a metas sin cuenta: restan del disponible, pero no bajan ninguna cuenta
   let previo = 0; if (k >= (D.st.inicio || 1)) for (let j = 1; j < (D.st.inicio || 1); j++) previo += calcMes(D, j, memo).disponible;   // meses con datos antes de tu mes de inicio
   // transferencias a las que les falta la cuenta de origen (el dinero «aparece») o la de destino (el dinero «desaparece»)
-  let sinCuenta = 0;
-  D.movs.filter(esTransf).forEach(m => { if (!m.cuenta && m.destino) sinCuenta += m.valor; else if (m.cuenta && !m.destino) sinCuenta -= m.valor; });
+  // (los aportes a una meta que pasan a otra cuenta tuya se guardan así a propósito: la cuenta de origen baja por el lado de la meta)
+  let sinCuenta = 0, ahPasa = 0;
+  D.movs.filter(esTransf).forEach(m => {
+    if (!m.cuenta && m.destino) { if (esAportePasa(m)) ahPasa += m.valor; else sinCuenta += m.valor; }
+    else if (m.cuenta && !m.destino) sinCuenta -= m.valor;
+  });
+  // lo que viene del año anterior y no es disponible: ahorro guardado en tus cuentas y préstamos de antes
+  const anterior = k >= (D.st.inicio || 1) ? saldoIniCuentas(D) - dispInicial(D) : 0;
   const ahora = delMes + trae;
-  const otros = saldo - (ahora + despues + previo + tarjetas + credito + ahSin + sinCuenta);
+  const otros = saldo - (ahora + despues + previo + tarjetas + credito + ahSin + sinCuenta + ahPasa + anterior);
   const r2 = x => round2(x);
-  return { mes: MESES[k - 1], delMes: r2(delMes), trae: r2(trae), disponible: r2(ahora), despues: r2(despues), previo: r2(previo), tarjetas: r2(tarjetas), credito: r2(credito), ahorroSinCuenta: r2(ahSin), transfSinCuenta: r2(sinCuenta), otros: r2(otros), saldo: r2(saldo) };
+  return { mes: MESES[k - 1], delMes: r2(delMes), trae: r2(trae), disponible: r2(ahora), despues: r2(despues), previo: r2(previo), tarjetas: r2(tarjetas), credito: r2(credito), ahorroSinCuenta: r2(ahSin), transfSinCuenta: r2(sinCuenta), ahorroEnCuentas: r2(ahPasa), anterior: r2(anterior), otros: r2(otros), saldo: r2(saldo) };
 }
 
 // ------------------------------------------------------------------ resumen anual
@@ -258,7 +275,7 @@ export function leerAnio(D, ahora) {
   const inicioN = D.st.inicio || 1;
   const memo = {};
   const C = []; for (let k = 1; k <= 12; k++) C.push(calcMes(D, k, memo));
-  const saldoIni = D.cuentas.reduce((a, c) => a + (c.n && esLiquida(c) ? num(c.ini) : 0), 0);
+  const saldoIni = dispInicial(D);
 
   const filaMes = k => {
     const c = C[k - 1];
@@ -324,7 +341,7 @@ export function leerAnio(D, ahora) {
   const mesesActivos = meses.reduce((a, m, i) => a + (enRango(i + 1) && (m.ingReal + m.gastReal) > 0 ? 1 : 0), 0);
   const kpi = {
     ingPres: acum.ingPres, ingReal: acum.ingReal, gastPres: acum.gastPres, gastReal: acum.gastReal, dif: acum.ingReal - acum.gastReal,
-    ahPres: acum.ahPres, ahReal: acum.ahReal, disponible: acum.disp + saldoIni, pendientes: acum.pend, libre: acum.disp - acum.pend + saldoIni, saldoIni,
+    ahPres: acum.ahPres, ahReal: acum.ahReal, disponible: acum.disp + saldoIni, pendientes: acum.pend, libre: acum.disp - acum.pend + saldoIni, saldoIni, deAnterior: D.st.traeIni !== null && D.st.traeIni !== undefined,
     tasaAhorro: acum.tasa, ejec: acum.ejec, pGastado: div(acum.gastReal, acum.ingReal), cumplimiento: div(acumTot, objTot), meses: mesesActivos,
     estado: acum.ingReal === 0 ? 'Sin ingresos reales' : acum.ejec > 1 ? 'Gasto sobre presupuesto' : acum.tasa < 0.1 ? 'Ahorro bajo' : 'En orden'
   };
