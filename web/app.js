@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '35';
+const APP_VERSION = '36';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -578,11 +578,7 @@ function vAnio() {
   <div class="card"><h3>Mes a mes <span class="row" style="gap:10px"><span><i class="dot" style="background:var(--ing)"></i> Ingresos</span><span><i class="dot" style="background:var(--gas)"></i> Gastos</span><span><i class="dot" style="background:var(--aho)"></i> Ahorro</span></span></h3>
     ${groupedBars(ms, ['ingReal', 'gastReal', 'ahReal'], ['var(--ing)', 'var(--gas)', 'var(--aho)'], ['Ingresos', 'Gastos', 'Ahorro'])}</div>
   <div class="card"><h3>Tasa de ahorro mensual</h3>${ms.some(m => m.pAhorro > 0) ? sparkline(ms.map(m => Math.max(0, m.pAhorro)), undefined, undefined, undefined, ms.map(m => m.mes)) : vacio('Aún no hay ahorro en estos meses.<br>Cuando hagas un aporte a una meta, aparece aquí.', ['Ir a ahorro e inversión', 'resumen'])}</div>
-  <div class="card"><h3>Metas hasta diciembre <span>${pct(k.cumplimiento)}</span></h3>
-    ${y.metas.map(g => `<div class="item"><div class="row between"><b style="font-weight:600">${esc(g.n)}</b><span class="num small muted">${short(g.acum)} / ${short(g.obj)}</span></div>
-      <div class="bar aho" style="margin:8px 0 6px"><i style="width:${clamp(g.pct, 0, 1) * 100}%"></i></div>
-      <div class="small muted">Faltan <b class="num" style="color:var(--tx)">${short(g.saldo)}</b>${g.req ? ` · para llegar necesitarías ${short(g.req)} por mes` : ''}</div>
-      ${g.proy != null && g.obj ? `<div class="small muted" style="margin-top:2px">Con tu plan llegas a <b class="num" style="color:var(--tx)">${short(g.proy)}</b> en diciembre · <b style="color:${g.proy >= g.obj ? 'var(--ing)' : 'var(--acc)'}">${g.proy >= g.obj ? 'cumples el objetivo' : 'faltarían ' + short(g.obj - g.proy)}</b></div>` : ''}</div>`).join('') || '<div class="empty">Sin metas</div>'}</div>  </div><div class="col">
+  <div class="card"><h3>Metas de ahorro</h3>${metasLista_(y)}</div>  </div><div class="col">
   <div class="card"><h3>Gasto por categoría <span>acumulado</span></h3>
     ${top.map(c => { const r = c.pres > 0 ? c.real / c.pres : 0; return `<div class="item"><div class="row between"><div class="row" style="gap:8px"><i class="dot" style="background:${catColor(c.n)}"></i><b style="font-weight:600">${esc(c.n)}</b></div>
       <span class="num small"><b>${money(c.real)}</b> <span class="muted">${pct(c.pct)}</span></span></div>
@@ -734,17 +730,21 @@ function sheetAporte(meta) {
   aporteModo();
 }
 
+// metas sin objetivo (v36): lo ahorrado hoy y lo aportado este año frente a lo planeado hasta el mes que se mira
+function metasLista_(y) {
+  return y.metas.map(g => `<div class="item"><div class="row between"><b style="font-weight:600">${esc(g.n)}</b><b class="num ${g.acum < 0 ? 'neg' : ''}">${money(g.acum)}</b></div>
+      <div class="small muted" style="margin-top:2px">Ahorrado hoy${g.planHasta != null ? ` · este año aportaste <b class="num" style="color:var(--tx)">${short(g.aportado)}</b> de ${short(g.planHasta)} planeado hasta ${esc(y.corte)}` : ''}</div></div>`).join('') || '<div class="empty">Sin metas</div>';
+}
 function sheetMetaForm(meta) {
   const nuevo = !meta, obj = nuevo ? '' : (S.config.listas?.metas || []).find(x => x.n === meta.n)?.obj;
   S._meta = nuevo ? null : { n: meta.n, mensual: meta.p, row: meta.row, r: meta.r || 0 };
   openSheet(`<h2>${nuevo ? 'Nueva meta de ahorro o inversión' : 'Editar meta'}</h2>
     <label>Nombre</label><input class="field" id="t-n" maxlength="60" value="${nuevo ? '' : esc(meta.n)}" placeholder="Ej. Fondo de emergencia, Viaje, CDT">
-    <label>Objetivo del año</label><input class="field num" id="t-o" type="number" inputmode="numeric" value="${obj ?? ''}" placeholder="Cuánto quieres juntar (opcional)">
     <label>Aporte planeado por mes</label><input class="field num" id="t-m" type="number" inputmode="numeric" value="${nuevo || !meta.p ? '' : meta.p}" placeholder="Opcional">
     <label>Aplicar el aporte planeado a</label>
     <select class="field" id="t-al"><option value="siguientes">Este mes y los siguientes</option><option value="todos">Todo el año</option><option value="este">Solo este mes</option></select>
     ${nuevo ? '' : `<label>Aportado en ${S.mes}</label><input class="field num" id="t-ap" type="number" inputmode="numeric" value="${meta.r || 0}"><div class="small dim" style="margin-top:6px">Si registraste un aporte equivocado, corrige aquí el total de este mes. No cambia movimientos ya registrados en el Historial.</div>`}
-    <div class="small dim" style="margin-top:6px">${nuevo ? 'Después registras cada aporte con «+ Aporte» en la meta. Puedes tener hasta 8 metas.' : 'El nombre y el objetivo cambian en todos los meses. El aporte planeado solo se cambia si modificas ese valor.'}</div>
+    <div class="small dim" style="margin-top:6px">${nuevo ? 'Después registras cada aporte con «+ Aporte» en la meta. Puedes tener hasta 8 metas.' : 'El nombre cambia en todos los meses. El aporte planeado solo se cambia si modificas ese valor.'}</div>
     <div style="height:16px"></div><button class="btn" data-a="metaGuardar">${nuevo ? 'Agregar meta' : 'Guardar cambios'}</button>
     ${nuevo ? '' : '<div style="height:10px"></div><button class="btn danger" data-a="metaBorrar">Quitar esta meta</button>'}`);
 }
@@ -975,7 +975,7 @@ document.addEventListener('click', async ev => {
     case 'metaEditar': sheetMetaForm(m.ahorro.find(z => z.row === Number(row))); break;
     case 'metaGuardar': {
       const nombre = $('#t-n').value.trim(); if (!nombre) { toast('Escribe el nombre de la meta', true); break; }
-      const objetivo = $('#t-o').value === '' ? null : Number($('#t-o').value), mensualTxt = $('#t-m').value, alcance = $('#t-al').value;
+      const objetivo = null, mensualTxt = $('#t-m').value, alcance = $('#t-al').value;
       try {
         if (S._meta) {
           const cambio = (mensualTxt === '' ? 0 : Number(mensualTxt)) !== (S._meta.mensual || 0);

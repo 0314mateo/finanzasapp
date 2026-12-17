@@ -325,16 +325,18 @@ export function leerAnio(D, ahora) {
   D.metas.forEach((m, pos) => {
     if (!m.n) return;
     const previo = num(m.ini);                       // lo que ya llevaba ahorrado al empezar el año (viene del año anterior)
-    let sumPlanDesdeInicio = 0, acumReal = previo, planFuturo = 0;
+    let sumPlanDesdeInicio = 0, acumReal = previo, planFuturo = 0, planHasta = 0;
     for (let k = 1; k <= 12; k++) {
       const pl = plan(D, 'metaPlan', k, pos) || { plan: 0, real: 0 };
       if (k >= inicioN) sumPlanDesdeInicio += pl.plan;
+      if (k >= inicioN && k <= corteN) planHasta += pl.plan;
       if (k >= inicioN && k <= corteN) acumReal += pl.real + ajusteMeta(D, pos, k);
       if (k > corteN) planFuturo += pl.plan;
     }
     const obj = m.obj === null || m.obj === undefined ? previo + sumPlanDesdeInicio : m.obj;
     const saldo = obj - acumReal;
-    metas.push({ n: m.n, obj, acum: acumReal, saldo, pct: div(acumReal, obj), req: corteN >= 12 ? 0 : Math.max(0, saldo) / (12 - corteN), proy: acumReal + planFuturo });
+    // ini/aportado/planAnio/planHasta (v36): la app muestra lo ahorrado y lo aportado frente a lo planeado, sin objetivo
+    metas.push({ n: m.n, ini: previo, aportado: acumReal - previo, planAnio: sumPlanDesdeInicio, planHasta, obj, acum: acumReal, saldo, pct: div(acumReal, obj), req: corteN >= 12 ? 0 : Math.max(0, saldo) / (12 - corteN), proy: acumReal + planFuturo });
   });
   const objTot = metas.reduce((a, m) => a + m.obj, 0), acumTot = metas.reduce((a, m) => a + m.acum, 0);
 

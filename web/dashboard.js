@@ -95,9 +95,7 @@ function vDashboard() {
   const cuentasCard = c && propias.length ? `<div class="card"><h3>Cuentas <button class="pill" data-a="tab" data-k="cuentas">Ver todo</button></h3>
       ${propias.map(a => `<div class="item row between"><span>${esc(a.n)}</span><b class="num ${a.saldo < 0 ? 'neg' : ''}">${money(a.saldo)}</b></div>`).join('')}</div>` : '';
 
-  const metasCard = y.metas.length ? `<div class="card"><h3>Metas de ahorro <span>${pct(k.cumplimiento)}</span></h3>
-      ${y.metas.map(g => `<div class="item"><div class="row between"><b style="font-weight:600">${esc(g.n)}</b><span class="num small muted">${short(g.acum)} / ${short(g.obj)}</span></div>
-        <div class="bar aho" style="margin:8px 0 0"><i style="width:${clamp(g.pct, 0, 1) * 100}%"></i></div></div>`).join('')}</div>` : '';
+  const metasCard = y.metas.length ? `<div class="card"><h3>Metas de ahorro</h3>${metasLista_(y)}</div>` : '';
 
   const catCard = `<div class="card"><h3>Gasto por categoría <span>acumulado del año</span></h3>
       ${totCat > 0 ? `${donut(items, totCat, 'Gastado')}<div style="margin-top:12px">${items.map(x => `<div class="row between" style="padding:5px 0"><span class="row" style="gap:8px"><i class="dot" style="background:${x.c}"></i>${esc(x.n)}</span><span class="num small"><b>${money(x.v)}</b> <span class="muted">${pct(x.v / totCat)}</span></span></div>`).join('')}</div>` : '<div class="small muted">Aún no hay gastos registrados este año.</div>'}</div>`;
