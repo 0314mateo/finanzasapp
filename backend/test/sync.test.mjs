@@ -103,3 +103,41 @@ test('enero arranca con el disponible con que cerró diciembre, aunque haya ahor
   const ini = Object.values(await ini27(c)).reduce((a, x) => a + x, 0);
   assert.equal(num(e2.trae), num(ini));
 });
+
+test('empezar de cero borra lo registrado en todos los años y conserva la configuración', async () => {
+  const c = await dosAnios();
+  ok(await c.api('saveDebt', { year: 2026, tipo: 'cobrar', nombre: 'Willy', monto: 1000, cuenta: 'Banco', fecha: '2026-12-10', id: 'p1' }));
+  ok(await c.api('add', { year: 2027, id: 'g27', concepto: 'Algo', valor: 1000, categoria: 'Casa', fecha: '2027-01-05', cuenta: 'Banco', tipo: 'Gasto' }));
+  const antes = ok(await c.api('bootstrap', { year: 2026, mes: 'Diciembre' })).config;
+  assert.equal((await c.api('resetData', { confirmar: 'no' })).ok, false);           // sin la palabra no hace nada
+  ok(await c.api('resetData', { confirmar: 'BORRAR' }));
+  for (const year of [2026, 2027]) {
+    const A = ok(await c.api('accounts', { year })).cuentas;
+    assert.ok(A.lista.every(f => f.saldo === 0 && f.ini === 0), JSON.stringify(A.lista));
+    assert.equal(A.lista.find(f => f.n === 'Willy'), undefined);
+    for (const mes of ['Enero', 'Diciembre']) {
+      const m = ok(await c.api('month', { year, mes })).month;
+      assert.equal(m.movs.length, 0);
+      assert.ok(m.fijos.every(f => f.estado === 'Pendiente' && f.real === null));
+      assert.ok(m.ingresos.every(i => i.r === null || i.r === 0));
+      assert.equal(m.kpi.saldoAhora, 0);
+    }
+    assert.ok(ok(await c.api('year', { year })).year.metas.every(g => g.acum === 0));
+  }
+  // la configuración sigue igual
+  const despues = ok(await c.api('bootstrap', { year: 2026, mes: 'Diciembre' })).config;
+  assert.deepEqual(despues.categorias, antes.categorias);
+  assert.deepEqual(despues.cuentas, antes.cuentas);
+  assert.deepEqual(despues.listas.metas.map(x => x.n), antes.listas.metas.map(x => x.n));
+});
+
+test('un año sin disponible inicial calculado lo toma solo al abrirlo', async () => {
+  const env = nuevoEntorno(); const c = cliente(env);
+  ok(await c.registrar('t@x.co', AK('a')));
+  ok(await imp(c, esc));
+  ok(await c.api('newYear', { year: 2027 }));
+  const dic = ok(await c.api('month', { year: 2026, mes: 'Diciembre' })).month.kpi.saldoAhora;
+  env.DB.exec('UPDATE libros SET trae_ini = NULL');                                      // como un año creado antes de la v34
+  const ene = ok(await c.api('month', { year: 2027, mes: 'Enero' })).month.kpi.trae;
+  assert.equal(num(ene), num(dic));
+});

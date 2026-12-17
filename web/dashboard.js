@@ -67,10 +67,17 @@ function vDashboard() {
   if (resto > 1) items.push({ n: 'Otras', v: resto, c: '#5d6575' });
   const mk = m?.kpi;
 
-  const hero = neto !== null
-    ? `<div class="card hero"><div class="lbl">Patrimonio neto</div><div class="big num ${neto < 0 ? 'neg' : ''}">${money(neto)}</div>
-        <div class="sub"><span>En cuentas <b class="num">${money(enCuentas)}</b></span>${cr ? `<span>Debes <b class="num ${debo > 0 ? 'neg' : ''}">${money(debo)}</b></span><span>Te deben <b class="num pos">${money(meDeben)}</b></span>` : ''}</div></div>`
-    : `<div class="card hero"><div class="lbl">Disponible acumulado a ${esc(y.corte)}</div><div class="big num ${k.disponible < 0 ? 'neg' : ''}">${money(k.disponible)}</div></div>`;
+  // lo principal: lo que te va quedando mes a mes (saldos iniciales + lo que queda de cada mes, sin cortarse entre años)
+  const dispAhora = mk && mk.saldoAhora !== undefined ? mk.saldoAhora : k.disponible;
+  const libreAhora = mk && mk.libreAhora !== undefined ? mk.libreAhora : k.libre;
+  const hero = `<div class="card hero"><div class="lbl">Disponible ahora</div><div class="big num ${dispAhora < 0 ? 'neg' : ''}">${money(dispAhora)}</div>
+      <div class="sub">${mk ? `<span>Este mes <b class="num ${mk.disponible < 0 ? 'neg' : ''}">${money(mk.disponible)}</b></span>` : ''}<span>Libre tras fijos pendientes <b class="num ${libreAhora < 0 ? 'neg' : ''}">${money(libreAhora)}</b></span>${mk ? `<span>Fijos pendientes <b class="num">${money(mk.pendientes)}</b></span>` : ''}</div></div>
+    ${neto !== null && !S.cfg?.demo ? '<div style="margin:-4px 2px 12px"><button class="pill" data-a="cuadre">¿Por qué no coincide con mis cuentas?</button></div>' : ''}`;
+  // patrimonio: todo lo tuyo (cuentas + lo que te deben − lo que debes), más abajo
+  const patrimonioCard = neto !== null ? `<div class="card"><h3>Patrimonio <span>neto</span></h3>
+      <div class="row between"><span class="muted">Patrimonio neto</span><b class="num ${neto < 0 ? 'neg' : ''}" style="font-size:18px">${money(neto)}</b></div>
+      <div class="item row between"><span>En cuentas</span><b class="num ${enCuentas < 0 ? 'neg' : ''}">${money(enCuentas)}</b></div>
+      ${cr ? `<div class="item row between"><span>Te deben</span><b class="num pos">${money(meDeben)}</b></div><div class="item row between"><span>Debes</span><b class="num ${debo > 0 ? 'neg' : ''}">${money(debo)}</b></div>` : ''}</div>` : '';
 
   const esteMes = mk ? `<div class="card"><h3>Este mes · ${esc(m.mes)} <button class="pill" data-a="tab" data-k="resumen">Ver detalle</button></h3>
       <div class="row between"><span class="muted">Gastado</span><b class="num">${money(mk.gastado)}</b></div>
@@ -100,14 +107,14 @@ function vDashboard() {
     <div class="stat"><div class="k">Ingresos del año</div><div class="v num">${short(k.ingReal)}</div><div class="s">de ${short(k.ingPres)} presup.</div></div>
     <div class="stat"><div class="k">Gastos del año</div><div class="v num">${short(k.gastReal)}</div><div class="s">ejecución ${pct(k.ejec)}</div></div>
     <div class="stat"><div class="k">Ahorro del año</div><div class="v num">${short(k.ahReal)}</div><div class="s">tasa ${pct(k.tasaAhorro, 1)}</div></div>
-    <div class="stat"><div class="k">Disponible a ${esc(y.corte)}</div><div class="v num ${k.disponible < 0 ? 'neg' : ''}">${short(k.disponible)}</div><div class="s">libre ${short(k.libre)}</div></div></div>
+    <div class="stat"><div class="k">Quedó en el año</div><div class="v num ${(k.disponible - k.saldoIni) < 0 ? 'neg' : ''}">${short(k.disponible - k.saldoIni)}</div><div class="s">hasta ${esc(y.corte)}</div></div></div>
   <div class="cols"><div class="col">
     ${proximosHtml(d)}
     ${esteMes}
     <div class="card"><h3>Mes a mes <span class="row" style="gap:10px"><span><i class="dot" style="background:var(--ing)"></i> Ingresos</span><span><i class="dot" style="background:var(--gas)"></i> Gastos</span><span><i class="dot" style="background:var(--aho)"></i> Ahorro</span></span></h3>
       ${groupedBars(ms, ['ingReal', 'gastReal', 'ahReal'], ['var(--ing)', 'var(--gas)', 'var(--aho)'], ['Ingresos', 'Gastos', 'Ahorro'])}</div>
   </div><div class="col">
-    ${deudasCard}${cuentasCard}${metasCard}${catCard}
+    ${patrimonioCard}${deudasCard}${cuentasCard}${metasCard}${catCard}
   </div></div>`;
 }
 

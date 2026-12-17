@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '34';
+const APP_VERSION = '35';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -455,10 +455,10 @@ function vResumen(m) {
   if (k.ingReal === 0) alertas.push(['warn', 'Aún no registras ingresos reales']);
   const cats = m.cats.filter(c => c.real > 0 || c.pres > 0).sort((a, b) => (b.pres ? b.real / b.pres : 0) - (a.pres ? a.real / a.pres : 0) || b.real - a.real);
   return `${avisoPagos()}
-  <div class="card hero"><div class="lbl">Disponible ahora</div>
-    <div class="big num ${(k.saldoAhora ?? k.disponible) < 0 ? 'neg' : ''}">${money(k.saldoAhora ?? k.disponible)}</div>
-    <div class="sub">${k.trae !== undefined && Math.abs(k.trae) >= 0.5 ? `<span>Saldo que traes <b class="num ${k.trae < 0 ? 'neg' : ''}">${money(k.trae)}</b></span><span>Este mes <b class="num ${k.disponible < 0 ? 'neg' : ''}">${money(k.disponible)}</b></span>` : ''}<span>Libre tras fijos pendientes <b class="num ${(k.libreAhora ?? k.libre) < 0 ? 'neg' : ''}">${money(k.libreAhora ?? k.libre)}</b></span><span>Fijos pendientes <b class="num">${money(k.pendientes)}</b></span></div></div>
-  <div style="margin:-4px 2px 12px"><button class="pill" data-a="cuadre">¿Por qué no coincide con mis cuentas?</button></div>
+  <div class="card hero"><div class="lbl">Disponible del mes</div>
+    <div class="big num ${k.disponible < 0 ? 'neg' : ''}">${money(k.disponible)}</div>
+    <div class="sub"><span>Libre tras fijos pendientes <b class="num ${k.libre < 0 ? 'neg' : ''}">${money(k.libre)}</b></span><span>Fijos pendientes <b class="num">${money(k.pendientes)}</b></span></div></div>
+  <div class="small dim" style="margin:-4px 2px 12px">Solo lo de ${esc(m.mes)}: lo que entró menos gastos, fijos pagados y ahorro. Lo acumulado está en el Dashboard.</div>
   ${alertas.length ? `<div class="row" style="flex-wrap:wrap;margin:-2px 0 12px;gap:6px">${alertas.map(a => `<span class="pill ${a[0]}" ${a[2] ? `title="${esc(a[2])}"` : ''}>${esc(a[1])}</span>`).join('')}</div>` : ''}
   <div class="grid2 stats3" style="margin-bottom:12px">
     <div class="stat"><div class="k">Ingresos</div><div class="v num">${short(k.ingReal)}</div><div class="s">de ${short(k.ingPres)}</div></div>

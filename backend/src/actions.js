@@ -784,6 +784,31 @@ async function pasarAlSiguiente(db, O, N) {
     stmts.push(db.prepare('UPDATE libros SET trae_ini = ? WHERE id = ?').bind(cierre, N));
   if (stmts.length) await db.batch(stmts);
 }
+// ------------------------------------------------------------------ borrar movimientos y empezar de cero (todos los años)
+// Borra lo que pasó (movimientos, ingresos recibidos, pagos de fijos, aportes, compras a cuotas, deudas y préstamos) y deja
+// en 0 los saldos iniciales y lo ahorrado. Conserva la configuración: cuentas, tarjetas, categorías, fijos, ingresos
+// esperados, metas con su plan y presupuestos.
+async function empezarDeCero(db, persona, req) {
+  if (txt(req.confirmar) !== 'BORRAR') fallo('Escribe BORRAR para confirmar');
+  const libros = await listarAnios(db, persona);
+  const stmts = [];
+  for (const l of libros) {
+    const L = l.id;
+    stmts.push(
+      db.prepare('DELETE FROM movs WHERE libro = ?').bind(L),
+      db.prepare('DELETE FROM cuotas WHERE libro = ?').bind(L),
+      db.prepare("UPDATE fijos SET estado = 'Pendiente', real = NULL WHERE libro = ?").bind(L),
+      db.prepare('UPDATE ingresos SET real = NULL WHERE libro = ?').bind(L),
+      db.prepare("UPDATE meta_plan SET real = 0, cuenta = '' WHERE libro = ?").bind(L),
+      db.prepare("DELETE FROM cuentas WHERE libro = ? AND tipo IN ('deuda', 'cobrar')").bind(L),
+      db.prepare('UPDATE cuentas SET ini = 0 WHERE libro = ?').bind(L),
+      db.prepare('UPDATE metas SET ini = 0 WHERE libro = ?').bind(L),
+      db.prepare('UPDATE libros SET trae_ini = NULL WHERE id = ?').bind(L));
+  }
+  if (stmts.length) await db.batch(stmts);
+  return { ok: true, anios: libros.length };
+}
+
 // desde el año `year` hacia adelante, en cadena
 export async function sincronizarDesde(db, persona, year) {
   const libros = (await listarAnios(db, persona)).sort((a, b) => a.year - b.year);
@@ -1082,8 +1107,14 @@ const ESCRIBEN_CON_LISTAS = new Set(['add', 'update', 'setFixed', 'setIncome', '
 const SOLO_LEEN = new Set(['ping', 'years', 'bootstrap', 'month', 'year', 'reconcile', 'accounts', 'credit', 'export', 'backupStatus', 'backupNow', 'backupOn', 'backupOff']);
 
 export async function despachar(env, persona, req, ahora) {
-  const r = await despacharUno(env, persona, req, ahora);
   const a = req.action;
+  if (a === 'resetData') { const r = await empezarDeCero(env.DB, persona, req); await sincronizarDesde(env.DB, persona, -Infinity); return r; }
+  // un año que tiene uno anterior y aún no sabe con qué disponible arranca (p. ej. creado antes de la v34): se calcula al leer
+  if (SOLO_LEEN.has(a) && a !== 'ping' && a !== 'years') {
+    const falta = await env.DB.prepare('SELECT 1 FROM libros l WHERE l.user_id = ? AND l.trae_ini IS NULL AND EXISTS (SELECT 1 FROM libros p WHERE p.user_id = l.user_id AND p.year < l.year) LIMIT 1').bind(persona).first();
+    if (falta) await sincronizarDesde(env.DB, persona, -Infinity);
+  }
+  const r = await despacharUno(env, persona, req, ahora);
   if (r && r.ok && !SOLO_LEEN.has(a)) {
     // el año siguiente arranca donde termina este: se recalcula después de cada cambio
     let year;

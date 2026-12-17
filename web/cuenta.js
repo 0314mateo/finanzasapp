@@ -104,6 +104,7 @@ function sheetSettings() {
     <div style="height:10px"></div><button class="btn sec" data-a="ctImportar">Importar desde mi hoja de Google</button>
     <div style="height:10px"></div><button class="btn sec" data-a="ctClave">Cambiar contraseña</button>
     <div style="height:10px"></div><button class="btn sec" data-a="ctSalir">Cerrar sesión</button>
+    <div style="height:10px"></div><button class="btn danger" data-a="ctCero">Borrar movimientos y empezar de cero</button>
     <div style="height:10px"></div><button class="btn danger" data-a="ctBorrar">Borrar mi cuenta</button>` : `<div style="height:10px"></div><button class="btn" data-a="ctSalirDemo">Salir del ejemplo</button>`}
     <p class="small dim" style="margin:14px 0 0">Versión de la app: ${APP_VERSION}. Tus datos se guardan en tu cuenta en el servidor de esta app. En este dispositivo queda una copia para ver sin conexión.</p>
     <input type="file" id="ct-archivo" accept=".json,application/json" style="display:none">`);
@@ -274,6 +275,27 @@ async function ctSalir() {
   try { await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + S.cfg.token } }); } catch { /* sin conexión: igual se cierra aquí */ }
   ctLimpiarLocal(); closeSheet(); render();
 }
+// borrar lo registrado y dejar la configuración (cuentas, categorías, fijos, metas, presupuestos)
+function ctSheetCero() {
+  openSheet(`<h2>Empezar de cero</h2>
+    <p class="muted">En <b>todos tus años</b> se borran los movimientos, los ingresos recibidos, los aportes a metas, las compras a cuotas, y las deudas y préstamos. Los fijos vuelven a «Pendiente» y los saldos iniciales de tus cuentas y tarjetas, y lo ahorrado en tus metas, quedan en 0.</p>
+    <p class="muted">Se conservan tus cuentas, tarjetas, categorías, fijos, ingresos esperados, metas y presupuestos. No se puede deshacer.</p>
+    <button class="btn sec" data-a="ctJson">Descargar copia completa antes</button>
+    <label style="margin-top:14px">Escribe BORRAR para confirmar</label><input class="field" id="cz-c" autocomplete="off" autocapitalize="characters">
+    <div style="height:16px"></div><button class="btn danger" data-a="ctCeroYa">Borrar y empezar de cero</button>
+    <div style="height:10px"></div><button class="btn sec" data-a="closeSheet">Cancelar</button>`);
+}
+async function ctCeroYa() {
+  const v = ($('#cz-c').value || '').trim().toUpperCase();
+  if (v !== 'BORRAR') return toast('Escribe BORRAR para confirmar', true);
+  if (S.queue.length) return toast('Tienes movimientos sin enviar. Espera a tener conexión e inténtalo de nuevo.', true);
+  try {
+    await api('resetData', { confirmar: 'BORRAR' });
+    closeSheet(); toast('Listo: empiezas de cero ✓');
+    S.year = null; S.months = {}; S.cuentas = null; S.credito = null; S.dash = null; S.dashCache = null; store.del('dashc');
+    await loadAll(true);
+  } catch (e) { toast(e.message, true); }
+}
 function ctSheetBorrar() {
   openSheet(`<h2>Borrar mi cuenta</h2>
     <p class="muted">Se borran para siempre tu cuenta y todos tus datos del servidor. No se puede deshacer. Si quieres, descarga antes una copia desde Ajustes.</p>
@@ -305,6 +327,8 @@ document.addEventListener('click', async ev => {
     case 'ctSalir': ctSalir(); break;
     case 'ctSalirDemo': ctLimpiarLocal(); closeSheet(); render(); break;
     case 'ctBorrar': ctSheetBorrar(); break;
+    case 'ctCero': ctSheetCero(); break;
+    case 'ctCeroYa': ctCeroYa(); break;
     case 'ctBorrarYa': ctBorrarYa(); break;
   }
 });
