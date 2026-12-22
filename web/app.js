@@ -1,6 +1,6 @@
 /* Finanzas · app web instalable (PWA). Sin dependencias: HTML + JS puro. */
 'use strict';
-const APP_VERSION = '36';
+const APP_VERSION = '37';
 
 // ------------------------------------------------------------------ utilidades
 const $ = (s, el = document) => el.querySelector(s);
@@ -343,6 +343,10 @@ function fechaLabel(iso) {
   if (iso === hoy) return 'Hoy'; if (iso === isoOf(ay)) return 'Ayer';
   const [y, m, d] = iso.split('-').map(Number); return `${d} ${MESES[m - 1].slice(0, 3).toLowerCase()}`;
 }
+function fechaLabelLarga(iso) {                               // «Hoy, 22 dic» / «Ayer, 21 dic» / «18 dic»
+  const l = fechaLabel(iso), [, m, d] = iso.split('-').map(Number), corta = `${d} ${MESES[m - 1].slice(0, 3).toLowerCase()}`;
+  return l === corta ? l : `${l}, ${corta}`;
+}
 function vRegistrar(m) {
   const e = S.entry, cats = S.config.categorias, v = Number(e.digits || 0);
   const transf = e.tipo === 'Transferencia', cu = hayCuentas();
@@ -355,7 +359,7 @@ function vRegistrar(m) {
   ${transf ? `<div class="card small muted" style="padding:12px 14px">Mover dinero entre tus cuentas <b style="color:var(--tx)">no cuenta como gasto</b>.${cu ? ' Se resta de «De» y se suma a «A».' : ' Queda registrado, pero no afecta tus indicadores.'}</div>` :
     `<div class="chips">${cats.map(c => `<button class="chip ${e.cat === c.n ? 'on' : ''}" style="--c:${catColor(c.n)}" data-a="cat" data-k="${esc(c.n)}"><i class="dot" style="background:${catColor(c.n)}"></i><span>${esc(c.n)}</span></button>`).join('')}</div>`}
   <div class="opts">
-    <label class="sel"><small>Fecha</small><b>${fechaLabel(e.fecha)}</b><input type="date" data-a="fecha" value="${e.fecha}" max="${S.config.year}-12-31" min="${S.config.year}-01-01"></label>
+    <label class="sel"><small>Fecha</small><b>${fechaLabelLarga(e.fecha)} <span class="dim">▾</span></b><input type="date" data-a="fecha" value="${e.fecha}"></label>
     ${transf && cu ? `<label class="sel"><small>De</small><b>${esc(e.cuenta || 'Elegir')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Elegir…', ctasTodas())}</select></label>
     <label class="sel"><small>A</small><b>${esc(e.destino || 'Elegir')}</b><select data-a="destino">${opcionesCuenta(e.destino, 'Elegir…', ctasTodas())}</select></label>` :
     `<label class="sel"><small>Cuenta</small><b>${esc(e.cuenta || 'Sin cuenta')}</b><select data-a="cuenta">${opcionesCuenta(e.cuenta, 'Sin cuenta')}</select></label>
@@ -882,6 +886,7 @@ function sheetMonto(title, label, def, action, extra = '', pie = '') {
 
 // ------------------------------------------------------------------ eventos
 document.addEventListener('click', async ev => {
+  if (ev.target.matches?.('input[type=date]') && ev.target.showPicker) { try { ev.target.showPicker(); } catch (_) { /* el navegador lo abre solo */ } }
   const el = ev.target.closest('[data-a]'); if (!el) return;
   const a = el.dataset.a, k = el.dataset.k, row = el.dataset.row;
   const m = S.months[S.mes];
@@ -1073,7 +1078,9 @@ document.addEventListener('keydown', ev => {
 document.addEventListener('change', ev => {
   const el = ev.target;
   if (el.dataset?.a === 'fecha' && el.value) {
-    const fecha = el.value, p = periodoDe(fecha); S.entry.fecha = fecha;
+    const fecha = el.value, p = periodoDe(fecha);
+    if (!S.cfg?.demo && !aniosDe().includes(p.y)) { toast(`Esa fecha es del ${p.y} y no tienes ese año creado. Créalo en la vista Año.`, true); render(); return; }
+    S.entry.fecha = fecha;
     if (p.y !== S.config.year) { (async () => { await cambiarAnio(p.y); S.entry.fecha = fecha; await loadMonth(MESES[p.i]); })(); }
     else if (MESES[p.i] !== S.mes) loadMonth(MESES[p.i]); else render();
   }
